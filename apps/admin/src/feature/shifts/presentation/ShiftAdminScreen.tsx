@@ -1,4 +1,4 @@
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import type { Shift } from '../domain/Shift';
 import styles from './Operations.module.css';
 import { OperationsTime } from './OperationsTime';
@@ -13,12 +13,14 @@ export function ShiftAdminScreen({
   error,
   onSignIn,
   onSignOut,
+  history,
 }: {
   state: ShiftAdminState;
   busy: boolean;
   error: string | null;
   onSignIn: (email: string, password: string) => void;
   onSignOut: () => void;
+  history?: ReactNode;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -115,7 +117,10 @@ export function ShiftAdminScreen({
         </p>
       )}
       {state.mode === 'ready' && (
-        <ShiftList shifts={state.shifts} cached={state.cached} />
+        <>
+          {history}
+          <ShiftList shifts={state.shifts} cached={state.cached} />
+        </>
       )}
     </section>
   );

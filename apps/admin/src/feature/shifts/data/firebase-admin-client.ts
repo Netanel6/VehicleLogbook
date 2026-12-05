@@ -17,8 +17,10 @@ import {
   onSnapshot,
   orderBy,
   query,
+  where,
 } from 'firebase/firestore';
 import type { Shift, ShiftAdmin } from '../domain/Shift';
+import type { ServiceEvent } from '../domain/ServiceEvent';
 import { decodeServiceEvent } from './service-event-decoder';
 
 export function decodeShift(id: string, value: Record<string, unknown>): Shift {
@@ -158,6 +160,102 @@ export function firebaseShiftAdmin(): ShiftAdmin {
       unsubscribe?.();
     };
   }
+  function observeVehicleHistory(
+    plate: string,
+    next: (
+      shifts: readonly Shift[],
+      events: readonly ServiceEvent[],
+      cached: boolean,
+    ) => void,
+    failed: () => void,
+  ): () => void {
+    const user = auth.currentUser;
+    if (!/^[0-9]{7,8}$/.test(plate) || !user) {
+      failed();
+      return () => {};
+    }
+
+    let active = true;
+    const unsubscribe: (() => void)[] = [];
+    let shifts: { rows: readonly Shift[]; cached: boolean } | undefined;
+    let events: { rows: readonly ServiceEvent[]; cached: boolean } | undefined;
+    const isCurrent = () => active && auth.currentUser === user;
+    const stop = () => {
+      active = false;
+      for (const teardown of unsubscribe.splice(0)) teardown();
+    };
+    const fail = () => {
+      if (!isCurrent()) return;
+      stop();
+      failed();
+    };
+    const emit = () => {
+      if (isCurrent() && shifts && events) {
+        next(shifts.rows, events.rows, shifts.cached || events.cached);
+      }
+    };
+
+    // Discard the entire query scope when sign-out or account replacement occurs.
+    unsubscribe.push(
+      onAuthStateChanged(auth, (current) => {
+        if (current !== user) stop();
+      }),
+    );
+    void getDocFromServer(doc(db, 'members', user.uid))
+      .then((member) => {
+        if (!isCurrent()) return;
+        if (member.data()?.role !== 'admin') {
+          fail();
+          return;
+        }
+        unsubscribe.push(
+          onSnapshot(
+            query(collection(db, 'shifts'), where('plate', '==', plate)),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              if (!isCurrent()) return;
+              try {
+                shifts = {
+                  rows: snapshot.docs.map((item) =>
+                    decodeShift(item.id, item.data()),
+                  ),
+                  cached: snapshot.metadata.fromCache,
+                };
+              } catch {
+                fail();
+                return;
+              }
+              emit();
+            },
+            fail,
+          ),
+        );
+        unsubscribe.push(
+          onSnapshot(
+            query(collection(db, 'serviceEvents'), where('plate', '==', plate)),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              if (!isCurrent()) return;
+              try {
+                events = {
+                  rows: snapshot.docs.map((item) =>
+                    decodeServiceEvent(item.id, item.data()),
+                  ),
+                  cached: snapshot.metadata.fromCache,
+                };
+              } catch {
+                fail();
+                return;
+              }
+              emit();
+            },
+            fail,
+          ),
+        );
+      })
+      .catch(fail);
+    return stop;
+  }
   instance = {
     observeSession(next) {
       return onAuthStateChanged(auth, (user) => next(Boolean(user)));
@@ -168,6 +266,7 @@ export function firebaseShiftAdmin(): ShiftAdmin {
     async signOut() {
       await signOut(auth);
     },
+    observeVehicleHistory,
     observeShifts(next, failed) {
       return observeLatest('shifts', 'openedAt', decodeShift, next, failed);
     },

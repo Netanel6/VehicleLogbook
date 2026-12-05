@@ -15,6 +15,15 @@ export interface ShiftAdmin {
   observeSession(next: (signedIn: boolean) => void): () => void;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
+  observeVehicleHistory(
+    plate: string,
+    next: (
+      shifts: readonly Shift[],
+      events: readonly ServiceEvent[],
+      cached: boolean,
+    ) => void,
+    failed: () => void,
+  ): () => void;
   observeServiceEvents(
     next: (events: readonly ServiceEvent[], cached: boolean) => void,
     failed: () => void,
