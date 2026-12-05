@@ -37,7 +37,7 @@ enum DriverError: LocalizedError {
 protocol ShiftDriverRepository {
     func signIn(email: String, password: String) async throws
     func signOut() throws
-    func hasSession() -> Bool
+    func restoreSession() async -> Bool
     func activeShift() async throws -> ActiveShift?
     func shiftHistory() async throws -> [DriverShiftHistoryEntry]
     func open(plate: String, km: Int, note: String) async throws -> ActiveShift
@@ -91,7 +91,19 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
         self.db = db
     }
 
-    func hasSession() -> Bool { auth.currentUser != nil }
+    func restoreSession() async -> Bool {
+        // currentUser may still be nil during Firebase Auth startup. Its first
+        // callback runs asynchronously on the main queue after persistence loads.
+        await withCheckedContinuation { continuation in
+            var handle: NSObjectProtocol?
+            handle = auth.addStateDidChangeListener { auth, user in
+                guard let registered = handle else { return }
+                handle = nil
+                auth.removeStateDidChangeListener(registered)
+                continuation.resume(returning: user != nil)
+            }
+        }
+    }
 
     func signIn(email: String, password: String) async throws {
         _ = try await auth.signIn(withEmail: email, password: password)

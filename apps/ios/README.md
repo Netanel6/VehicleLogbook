@@ -17,6 +17,9 @@ For local Firebase, run the emulators and choose **VehicleLogbook-Emulator** wit
 an installed iPhone simulator, then Run. The emulator configuration stays enabled
 when reopening this build from the simulator Home Screen. The **VehicleLogbook**
 scheme remains available for the dedicated development Firebase project.
+Use a normally signed simulator Run so Firebase Auth can persist its login in
+the system Keychain. A build-only CI invocation with `CODE_SIGNING_ALLOWED=NO`
+should not be installed to test signing in. VehicleLogbook does not store passwords.
 For a physical iPhone, set your development team and a unique bundle identifier.
 No signing account is required for the simulator. Use the local emulator or dedicated
 Firebase development configuration described in [Firebase setup](../../infra/firebase/README.md).

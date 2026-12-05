@@ -31,6 +31,8 @@ targets:
       configs:
         Debug-Emulator:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) DEBUG VEHICLE_FIREBASE_EMULATOR"
+          "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Config/Emulator.entitlements
+          "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
     dependencies:
       - package: StarterCore
       - package: Firebase
