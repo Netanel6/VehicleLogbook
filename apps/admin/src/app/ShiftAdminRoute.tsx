@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { firebaseShiftAdmin } from '@/feature/shifts/data/firebase-admin-client';
 import type { ShiftAdmin } from '@/feature/shifts/domain/Shift';
+import styles from '@/feature/shifts/presentation/Operations.module.css';
 import {
   ServiceEventsPanel,
   type ServiceEventsState,
@@ -96,7 +97,7 @@ export function ShiftAdminRoute() {
     }
   }
   return (
-    <div lang="he" dir="rtl">
+    <div lang="he" dir="rtl" className={styles.dashboard}>
       <ShiftAdminScreen
         state={state}
         busy={busy}

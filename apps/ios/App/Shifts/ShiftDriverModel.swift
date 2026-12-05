@@ -2,6 +2,12 @@ import Foundation
 import Observation
 import OSLog
 
+struct VehicleNotice {
+    enum Style { case success, warning, error }
+    let message: String
+    let style: Style
+}
+
 @MainActor
 @Observable
 final class ShiftDriverModel {
@@ -11,7 +17,7 @@ final class ShiftDriverModel {
     private(set) var state: State = .connecting
     private(set) var active: ActiveShift?
     private(set) var busy = false
-    private(set) var message: String?
+    private(set) var notice: VehicleNotice?
     private var localFailure: String?
 
     init(repository: (any ShiftDriverRepository)?) { self.repository = repository }
@@ -50,25 +56,27 @@ final class ShiftDriverModel {
         let clean = plate.filter { !$0.isWhitespace && $0 != "-" }
         guard clean.utf8.allSatisfy({ (48...57).contains($0) }), (7...8).contains(clean.count),
               let km = Int(odometer), (0...9_999_999).contains(km), note.utf16.count <= 500 else {
-            message = "יש להזין לוחית עם 7–8 ספרות, מד אוץ תקין והערה עד 500 תווים."
+            notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מד אוץ תקין והערה עד 500 תווים.", style: .warning)
             return
         }
         await run {
-            self.active = try await repository.open(plate: clean, km: km, note: note)
-            self.message = "המשמרת נשמרה בשרת."
+            let shift = try await repository.open(plate: clean, km: km, note: note)
+            self.active = shift
+            self.notice = .init(message: "המשמרת נפתחה ונשמרה.", style: .success)
+            if shift.openedAt == nil { self.loadOpeningTime(repository, for: shift.id) }
         }
     }
 
     func end(odometer: String, note: String) async {
         guard let repository, state == .ready, let active else { return }
         guard let km = Int(odometer), (active.startKm...9_999_999).contains(km), note.utf16.count <= 500 else {
-            message = "ק״מ בסיום חייב להיות לפחות כמו בפתיחה, והערה עד 500 תווים."
+            notice = .init(message: "ק״מ בסיום חייב להיות לפחות כמו בפתיחה, והערה עד 500 תווים.", style: .warning)
             return
         }
         await run {
             try await repository.close(active, km: km, note: note)
             self.active = nil
-            self.message = "סגירת המשמרת נשמרה בשרת."
+            self.notice = .init(message: "המשמרת נסגרה והעדכון נשמר.", style: .success)
         }
     }
 
@@ -88,18 +96,29 @@ final class ShiftDriverModel {
         }
     }
 
+    private func loadOpeningTime(_ repository: any ShiftDriverRepository, for id: String) {
+        // The transaction already succeeded. A display-only read must not delay
+        // acknowledgment or overwrite another shift after refresh or sign-out.
+        Task { [weak self] in
+            guard let updated = try? await repository.activeShift(), updated.id == id,
+                  updated.openedAt != nil, let self,
+                  self.state == .ready, self.active?.id == id else { return }
+            self.active = updated
+        }
+    }
+
     private func run(_ operation: () async throws -> Void) async {
         guard !busy else { return }
         busy = true
-        message = nil
+        notice = nil
         localFailure = nil
         defer { busy = false }
         do { try await operation() }
         catch is CancellationError {}
-        catch let error as DriverError { message = error.localizedDescription }
+        catch let error as DriverError { notice = .init(message: error.localizedDescription, style: .error) }
         catch {
             let fallback = "הפעולה לא אומתה מול השרת. בדוק את החיבור ורענן לפני ניסיון נוסף."
-            message = localFailure.map { fallback + "\n" + $0 } ?? fallback
+            notice = .init(message: localFailure.map { fallback + "\n" + $0 } ?? fallback, style: .error)
         }
     }
 

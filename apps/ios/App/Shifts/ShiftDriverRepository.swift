@@ -7,6 +7,7 @@ struct ActiveShift {
     let id: String
     let plate: String
     let startKm: Int
+    let openedAt: Date?
 }
 
 enum DriverError: LocalizedError {
@@ -94,7 +95,7 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
         guard let data = row.data(), data["driverId"] as? String == uid,
               data["status"] as? String == "open", let plate = data["plate"] as? String,
               let startKm = data["startKm"] as? Int else { throw DriverError.invalidShift }
-        return ActiveShift(id: id, plate: plate, startKm: startKm)
+        return ActiveShift(id: id, plate: plate, startKm: startKm, openedAt: (data["openedAt"] as? Timestamp)?.dateValue())
     }
 
     func open(plate: String, km: Int, note: String) async throws -> ActiveShift {
@@ -116,7 +117,7 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
                 return nil
             }
         }
-        return ActiveShift(id: row.documentID, plate: plate, startKm: km)
+        return ActiveShift(id: row.documentID, plate: plate, startKm: km, openedAt: nil)
     }
 
     func close(_ shift: ActiveShift, km: Int, note: String) async throws {
