@@ -1,30 +1,18 @@
 import SwiftUI
-import StarterCore
 
 @main
-struct StarterApp: App {
-    var body: some Scene {
-        WindowGroup { RootView(repository: DemoCatalogRepository()) }
-    }
-}
+@MainActor
+struct VehicleLogbookApp: App {
+    @State private var model: ShiftDriverModel
+    private let serviceRepository: (any ServiceEventsRepository)?
 
-struct RootView: View {
-    let repository: any CatalogRepository
-    @AppStorage("appearance") private var appearance = "system"
-    var body: some View {
-        TabView {
-            NavigationStack { CatalogView(repository: repository) }
-                .tabItem { Label("Catalog", systemImage: "square.grid.2x2") }
-            NavigationStack {
-                Form {
-                    Picker("Appearance", selection: $appearance) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    Text("Demo mode — no account or backend required.")
-                }.navigationTitle("Settings")
-            }.tabItem { Label("Settings", systemImage: "gearshape") }
-        }.preferredColorScheme(appearance == "system" ? nil : appearance == "dark" ? .dark : .light)
+    init() {
+        let repository = try? FirebaseShiftDriver.connect()
+        _model = State(initialValue: ShiftDriverModel(repository: repository))
+        serviceRepository = repository
+    }
+
+    var body: some Scene {
+        WindowGroup { ShiftDriverView(model: model, serviceRepository: serviceRepository) }
     }
 }

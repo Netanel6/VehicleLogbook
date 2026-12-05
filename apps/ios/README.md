@@ -15,7 +15,8 @@ open VehicleLogbook.xcodeproj
 
 Select the VehicleLogbook scheme and an installed iPhone simulator, then Run.
 For a physical iPhone, set your development team and a unique bundle identifier.
-No backend, credentials or signing account is needed for the simulator demo.
+No signing account is required for the simulator. Use the local emulator or dedicated
+Firebase development configuration described in [Firebase setup](../../infra/firebase/README.md).
 
 ## Validate
 ```sh
@@ -34,9 +35,10 @@ DemoCatalogRepository is wired in StarterApp. To use HTTP, inject RemoteCatalogR
 with a complete HTTPS endpoint returning an array of {id,title,summary}. Errors never
 silently become demo results. There is no production backend or authentication configured.
 
-Firebase is intentionally optional, not installed in this starter. Follow docs/FIREBASE.md
-when adopting for the vehicle logbook. No vehicle-specific code is included.
+The app opens the driver shift flow, with Firebase Auth and Firestore behind a repository.
+It does not fall back to demo data. From the driver screen, **אירועי שירות**
+opens the independent service-event flow, even without an active shift.
 
 ## Validation status
-This product copy has not yet been built. Upstream CI is not product validation.
+Upstream CI is not product validation.
 See ../../docs/PROJECT_CONTEXT.md for current evidence.

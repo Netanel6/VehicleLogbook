@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member(uid) { return /databases/$(database)/documents/members/$(uid); }
+    function active(uid) { return /databases/$(database)/documents/activeShifts/$(uid); }
+    function shift(id) { return /databases/$(database)/documents/shifts/$(id); }
+    function role(name) {
+      return request.auth != null && exists(member(request.auth.uid))
+        && get(member(request.auth.uid)).data.role == name;
+    }
+    function driver(uid) { return role('driver') && request.auth.uid == uid; }
+    function odometer(value) { return value is int && value >= 0 && value <= 9999999; }
+    function note(value) { return value is string && value.size() <= 500; }
+    match /members/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    match /activeShifts/{uid} {
+      allow get: if driver(uid);
+      allow create: if driver(uid)
+        && request.resource.data.keys().hasOnly(['shiftId'])
+        && request.resource.data.shiftId is string
+        && request.resource.data.shiftId.matches('[A-Za-z0-9]{20}')
+        && !exists(shift(request.resource.data.shiftId))
+        && getAfter(shift(request.resource.data.shiftId)).data.driverId == uid
+        && getAfter(shift(request.resource.data.shiftId)).data.status == 'open';
+      allow delete: if driver(uid)
+        && getAfter(shift(resource.data.shiftId)).data.driverId == uid
+        && getAfter(shift(resource.data.shiftId)).data.status == 'closed'
+        && getAfter(shift(resource.data.shiftId)).data.closedAt == request.time;
+    }
+    match /shifts/{id} {
+      allow get, list: if role('admin') || driver(resource.data.driverId);
+      allow create: if driver(request.resource.data.driverId)
+        && id.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['driverId','plate','startKm','startNote','openedAt','status'])
+        && request.resource.data.plate is string
+        && request.resource.data.plate.matches('[0-9]{7,8}')
+        && odometer(request.resource.data.startKm)
+        && note(request.resource.data.startNote)
+        && request.resource.data.openedAt == request.time
+        && request.resource.data.status == 'open'
+        && !exists(active(request.auth.uid))
+        && getAfter(active(request.auth.uid)).data.shiftId == id;
+      allow update: if driver(resource.data.driverId)
+        && resource.data.status == 'open'
+        && request.resource.data.status == 'closed'
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['endKm','endNote','closedAt','status'])
+        && odometer(request.resource.data.endKm)
+        && request.resource.data.endKm >= resource.data.startKm
+        && note(request.resource.data.endNote)
+        && request.resource.data.closedAt == request.time
+        && get(active(request.auth.uid)).data.shiftId == id
+        && !existsAfter(active(request.auth.uid));
+    }
+    function serviceStep(from, to, timeField) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.stage == from && after.stage == to
+        && after.diff(before).affectedKeys().hasOnly(['stage', timeField])
+        && after[timeField] == request.time;
+    }
+    match /serviceEvents/{id} {
+      allow get, list: if role('admin') || driver(resource.data.driverId);
+      allow create: if driver(request.resource.data.driverId)
+        && id.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['driverId','plate','kind','place','note','stage','arrivedAt'])
+        && request.resource.data.plate is string && request.resource.data.plate.matches('[0-9]{7,8}')
+        && request.resource.data.kind in ['garage','wash','tires','fuelDevice','other']
+        && request.resource.data.place is string
+        && request.resource.data.place.size() > 0 && request.resource.data.place.size() <= 120
+        && request.resource.data.place.matches('.*[^ ].*')
+        && note(request.resource.data.note) && request.resource.data.stage == 'arrived'
+        && request.resource.data.arrivedAt == request.time;
+      allow update: if driver(resource.data.driverId)
+        && (serviceStep('arrived', 'handedOver', 'handedOverAt')
+          || serviceStep('handedOver', 'pickedUp', 'pickedUpAt')
+          || serviceStep('arrived', 'departed', 'departedAt')
+          || serviceStep('pickedUp', 'departed', 'departedAt'));
+    }
+  }
+}

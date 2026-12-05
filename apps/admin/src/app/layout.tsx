@@ -17,7 +17,7 @@ export default function RootLayout({
         </a>
         <header className="siteHeader">
           <Link
-            href="/catalog"
+            href="/shifts"
             className="brand"
             aria-label={`${product.name} — home`}
           >
@@ -28,9 +28,7 @@ export default function RootLayout({
             <span className="brandPeriod">.</span>
           </Link>
           <nav aria-label="Main navigation">
-            <Link href="/catalog">
-              Collection <span aria-hidden="true">↗</span>
-            </Link>
+            <Link href="/shifts">Shift administration</Link>
           </nav>
         </header>
         <main id="main" tabIndex={-1}>
