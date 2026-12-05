@@ -37,10 +37,12 @@ export function VehicleHistoryPanel({
   state,
   onSearch,
   onClear,
+  onExport,
 }: {
   state: VehicleHistoryState;
   onSearch: (plate: string) => void;
   onClear: () => void;
+  onExport?: () => void;
 }) {
   const [input, setInput] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -99,9 +101,23 @@ export function VehicleHistoryPanel({
         </p>
       )}
       {state.mode !== 'idle' && (
-        <p className={styles.rollup}>
-          תוצאות עבור <bdi dir="ltr">{state.plate}</bdi>
-        </p>
+        <div className={styles.rowHeading}>
+          <p className={styles.rollup}>
+            תוצאות עבור <bdi dir="ltr">{state.plate}</bdi>
+          </p>
+          {state.mode === 'ready' &&
+            !state.cached &&
+            state.entries.length > 0 &&
+            onExport && (
+              <button
+                className={styles.button}
+                type="button"
+                onClick={onExport}
+              >
+                הורדת CSV
+              </button>
+            )}
+        </div>
       )}
       {state.mode === 'loading' && (
         <p className={styles.notice} role="status">

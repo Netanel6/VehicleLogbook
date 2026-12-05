@@ -101,3 +101,72 @@ describe('vehicle history', () => {
     expect(field).toHaveValue('');
   });
 });
+
+describe('history download affordance', () => {
+  it('only offers export for a nonempty server-confirmed timeline', async () => {
+    const onExport = vi.fn();
+    const onSearch = vi.fn();
+    const onClear = vi.fn();
+    const entries = vehicleHistory(shift.plate, [shift], []);
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <VehicleHistoryPanel
+        state={{ mode: 'loading', plate: shift.plate }}
+        onSearch={onSearch}
+        onClear={onClear}
+        onExport={onExport}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'הורדת CSV' }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <VehicleHistoryPanel
+        state={{ mode: 'ready', plate: shift.plate, entries, cached: true }}
+        onSearch={onSearch}
+        onClear={onClear}
+        onExport={onExport}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'הורדת CSV' }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <VehicleHistoryPanel
+        state={{
+          mode: 'ready',
+          plate: shift.plate,
+          entries: [],
+          cached: false,
+        }}
+        onSearch={onSearch}
+        onClear={onClear}
+        onExport={onExport}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'הורדת CSV' }),
+    ).not.toBeInTheDocument();
+    rerender(
+      <VehicleHistoryPanel
+        state={{ mode: 'ready', plate: shift.plate, entries, cached: false }}
+        onSearch={onSearch}
+        onClear={onClear}
+        onExport={onExport}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: 'הורדת CSV' }));
+    expect(onExport).toHaveBeenCalledOnce();
+    rerender(
+      <VehicleHistoryPanel
+        state={{ mode: 'unavailable', plate: shift.plate }}
+        onSearch={onSearch}
+        onClear={onClear}
+        onExport={onExport}
+      />,
+    );
+    expect(
+      screen.queryByRole('button', { name: 'הורדת CSV' }),
+    ).not.toBeInTheDocument();
+  });
+});

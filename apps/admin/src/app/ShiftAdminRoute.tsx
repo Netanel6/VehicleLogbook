@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { firebaseShiftAdmin } from '@/feature/shifts/data/firebase-admin-client';
 import type { ShiftAdmin } from '@/feature/shifts/domain/Shift';
 import { vehicleHistory } from '@/feature/shifts/domain/VehicleHistory';
+import { vehicleHistoryCsv } from '@/feature/shifts/domain/VehicleHistoryCsv';
 import {
   VehicleHistoryPanel,
   type VehicleHistoryState,
@@ -147,6 +148,30 @@ export function ShiftAdminRoute() {
       },
     );
   }
+  function exportHistory() {
+    if (
+      state.mode !== 'ready' ||
+      busy ||
+      history.mode !== 'ready' ||
+      history.cached ||
+      !history.entries.length
+    )
+      return;
+    const csv = vehicleHistoryCsv(history.plate, history.entries);
+    const url = URL.createObjectURL(
+      new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+    );
+    const download = document.createElement('a');
+    download.href = url;
+    download.download = `vehicle-${history.plate}-history.csv`;
+    document.body.append(download);
+    try {
+      download.click();
+    } finally {
+      download.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  }
   return (
     <div lang="he" dir="rtl" className={styles.dashboard}>
       <ShiftAdminScreen
@@ -163,6 +188,7 @@ export function ShiftAdminRoute() {
                   state={history}
                   onSearch={searchHistory}
                   onClear={clearHistory}
+                  onExport={exportHistory}
                 />
               }
             />
