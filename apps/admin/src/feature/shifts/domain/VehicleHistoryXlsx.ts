@@ -23,10 +23,11 @@ const headers = [
   'שלב',
   'סוג שירות',
   'מקום השירות',
-  'ק״מ',
+  'מד אוץ (ק״מ)',
+  'מרחק משמרת (ק״מ)',
   'הערה',
 ];
-const widths = [16, 26, 27, 17, 36, 13, 60];
+const widths = [16, 26, 27, 17, 36, 17, 24, 60];
 const dateFormat = 'dd/mm/yyyy hh:mm:ss';
 const localTime = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Asia/Jerusalem',
@@ -149,6 +150,7 @@ export function vehicleHistoryXlsxRows(
       service ? kinds[entry.kind] : '',
       place ?? '',
       service ? '' : (entry.km ?? ''),
+      entry.type === 'shiftClosed' ? (entry.distanceKm ?? '') : '',
       entry.note ?? '',
     ];
     rows.push(
@@ -165,15 +167,15 @@ export function vehicleHistoryXlsxRows(
           ? { format: dateFormat }
           : typeof value === 'number'
             ? { format: '#,##0' }
-            : [0, 4, 6].includes(column)
+            : [0, 4, 7].includes(column)
               ? { format: '@' }
               : {}),
         ...(column === 2 ? { fontWeight: 'bold' as const } : {}),
         textColor: column === 2 ? (service ? '#176b68' : '#215b88') : '#172a3a',
         backgroundColor: index % 2 ? '#eff6fa' : '#ffffff',
-        align: [0, 1, 5].includes(column) ? 'center' : 'right',
+        align: [0, 1, 5, 6].includes(column) ? 'center' : 'right',
         alignVertical: 'center',
-        wrap: column === 4 || column === 6,
+        wrap: column === 4 || column === 7,
         bottomBorderStyle: 'thin',
         bottomBorderColor: '#dce8ef',
         height,

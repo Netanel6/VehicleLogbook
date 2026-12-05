@@ -12,7 +12,14 @@ const winter = new Date('2026-12-05T09:10:11.234Z');
 const summer = new Date('2026-06-05T09:10:11.000Z');
 const plate = '01234567';
 const fixture: VehicleHistoryEntry[] = [
-  { key: 'close', type: 'shiftClosed', at: winter, km: 510, note: null },
+  {
+    key: 'close',
+    type: 'shiftClosed',
+    at: winter,
+    km: 510,
+    distanceKm: 42,
+    note: null,
+  },
   {
     key: 'service',
     type: 'arrived',
@@ -65,14 +72,14 @@ describe('vehicle history XLSX', () => {
       '1',
     );
     expect(sheet.querySelector('pane')?.getAttribute('ySplit')).toBe('4');
-    expect(sheet.querySelector('mergeCell[ref="A1:G1"]')).not.toBeNull();
-    expect(sheet.querySelector('mergeCell[ref="A3:G3"]')).not.toBeNull();
+    expect(sheet.querySelector('mergeCell[ref="A1:H1"]')).not.toBeNull();
+    expect(sheet.querySelector('mergeCell[ref="A3:H3"]')).not.toBeNull();
     expect(content('A1')).toBe('דוח היסטוריית רכב');
     expect(content('A3')).toContain('Asia/Jerusalem');
     expect(
       Number(sheet.querySelector('col[min="2"]')?.getAttribute('width')),
     ).toBeGreaterThanOrEqual(24);
-    expect(sheet.querySelectorAll('col')).toHaveLength(7);
+    expect(sheet.querySelectorAll('col')).toHaveLength(8);
     expect(content('B4')).toBe('מועד בישראל');
     expect(content('C4')).toBe('שלב');
     expect(shared?.documentElement.textContent).not.toContain('UTC');
@@ -85,7 +92,12 @@ describe('vehicle history XLSX', () => {
     expect(content('C7')).toBe('פתיחת משמרת');
     expect(Number(content('F7'))).toBe(0);
     expect(content('E6')).toBe('=1+1');
-    expect(content('G6')).toBe(fixture[1]?.note);
+    expect(content('G4')).toBe('מרחק משמרת (ק״מ)');
+    expect(content('G5')).toBe('42');
+    expect([null, 'n']).toContain(cell('G5')?.getAttribute('t'));
+    expect(content('G6') ?? '').toBe('');
+    expect(content('G7') ?? '').toBe('');
+    expect(content('H6')).toBe(fixture[1]?.note);
     expect(sheet.querySelector('f')).toBeNull();
     const serial = (wallTime: string) =>
       Date.parse(wallTime + 'Z') / 86_400_000 + 25_569;

@@ -1,7 +1,10 @@
 import FirebaseAuth
 import FirebaseCore
 import FirebaseFirestore
+import FirebaseStorage
 import Foundation
+import OSLog
+import StarterCore
 
 struct ActiveShift {
     let id: String
@@ -20,15 +23,45 @@ struct DriverShiftHistoryEntry: Identifiable {
 }
 
 enum DriverError: LocalizedError {
-    case configuration, authorization, invalidShift, alreadyOpen, alreadyClosed
+    case configuration, authorization, invalidShift, alreadyOpen, alreadyClosed, invalidProfile
 
     var errorDescription: String? {
         switch self {
         case .configuration: "חיבור Firebase עדיין לא הוגדר."
         case .authorization: "לחשבון הזה אין הרשאת נהג."
         case .invalidShift: "נתוני המשמרת אינם תקינים."
+        case .invalidProfile: "יש להזין שם תקין, עד 100 תווים."
         case .alreadyOpen: "כבר קיימת משמרת פתוחה. יש לרענן."
         case .alreadyClosed: "המשמרת אינה פתוחה. יש לרענן."
+        }
+    }
+}
+
+enum DriverSignInError: LocalizedError {
+    case credentials, emailFormat, network, throttled, disabled, configuration, unknown
+
+    var errorDescription: String? {
+        switch self {
+        case .credentials: "השירות לא הצליח לאמת את האימייל והסיסמה בסביבה הזו. בדוק ששניהם שייכים לחשבון הנהג."
+        case .emailFormat: "כתובת האימייל שהוזנה אינה בפורמט תקין."
+        case .network: "לא ניתן להגיע לשירות ההתחברות. בדוק את החיבור ונסה שוב."
+        case .throttled: "השירות הגביל זמנית את ניסיונות הכניסה. המתן ונסה שוב מאוחר יותר."
+        case .disabled: "חשבון הנהג מושבת. פנה למנהל."
+        case .configuration: "שירות ההתחברות לא מוגדר לאפליקציה בסביבה הזו."
+        case .unknown: "שירות ההתחברות לא השלים את הכניסה. נסה שוב."
+        }
+    }
+
+    static func from(_ error: NSError) -> Self {
+        guard error.domain == AuthErrors.domain else { return .unknown }
+        switch AuthErrorCode(rawValue: error.code) {
+        case .invalidCredential, .wrongPassword, .userNotFound: return .credentials
+        case .invalidEmail: return .emailFormat
+        case .networkError: return .network
+        case .tooManyRequests: return .throttled
+        case .userDisabled: return .disabled
+        case .operationNotAllowed, .invalidAPIKey, .appNotAuthorized: return .configuration
+        default: return .unknown
         }
     }
 }
@@ -39,6 +72,8 @@ protocol ShiftDriverRepository {
     func signOut() throws
     func restoreSession() async -> Bool
     func activeShift() async throws -> ActiveShift?
+    func driverDisplayName() async throws -> String?
+    func createDriverProfile(displayName: String) async throws -> String
     func shiftHistory() async throws -> [DriverShiftHistoryEntry]
     func open(plate: String, km: Int, note: String) async throws -> ActiveShift
     func close(_ shift: ActiveShift, km: Int, note: String) async throws
@@ -48,6 +83,18 @@ protocol ShiftDriverRepository {
 final class FirebaseShiftDriver: ShiftDriverRepository {
     private let auth: Auth
     private let db: Firestore
+    private var photoStorage: Storage?
+    private weak var photoCacheUser: User?
+    private let photoSideCache = SessionReadCache<String, [ServicePhotoSide]>(
+        ttl: .seconds(120), maxEntries: 128, maxCost: 128
+    )
+    private struct PhotoKey: Hashable {
+        let eventID: String
+        let side: ServicePhotoSide
+    }
+    private let photoDataCache = SessionReadCache<PhotoKey, Data>(
+        ttl: .seconds(300), maxEntries: 32, maxCost: 24 * 1024 * 1024
+    )
 
     static var usesEmulator: Bool {
         #if VEHICLE_FIREBASE_EMULATOR && targetEnvironment(simulator)
@@ -106,10 +153,30 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
     }
 
     func signIn(email: String, password: String) async throws {
-        _ = try await auth.signIn(withEmail: email, password: password)
+        do {
+            _ = try await auth.signIn(withEmail: email, password: password)
+        } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
+            let issue = error as NSError
+            #if DEBUG
+            let backend = Self.usesEmulator ? "emulator" : "dev"
+            Logger(subsystem: "com.netanelamar.vehiclelogbook", category: "SignIn")
+                .error("Sign-in failed [\(backend, privacy: .public)] \(issue.domain, privacy: .public) \(issue.code, privacy: .public)")
+            #endif
+            throw DriverSignInError.from(issue)
+        }
     }
 
-    func signOut() throws { try auth.signOut() }
+    func signOut() throws {
+        try auth.signOut()
+        clearPhotoCache()
+    }
+
+    private func clearPhotoCache() {
+        photoSideCache.clear()
+        photoDataCache.clear()
+        photoCacheUser = nil
+    }
 
     private func uid() throws -> String {
         guard let uid = auth.currentUser?.uid else { throw DriverError.authorization }
@@ -128,6 +195,42 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
               data["status"] as? String == "open", let plate = data["plate"] as? String,
               let startKm = data["startKm"] as? Int else { throw DriverError.invalidShift }
         return ActiveShift(id: id, plate: plate, startKm: startKm, openedAt: (data["openedAt"] as? Timestamp)?.dateValue())
+    }
+
+    func driverDisplayName() async throws -> String? {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        let profile = try await db.collection("driverProfiles").document(user.uid).getDocument(source: .server)
+        try Task.checkCancellation()
+        guard auth.currentUser === user else { throw CancellationError() }
+        guard profile.exists else { return nil }
+        guard let name = profile.data()?["displayName"] as? String,
+              let clean = DriverDisplayName.normalized(name) else { throw DriverError.invalidProfile }
+        return clean
+    }
+
+    func createDriverProfile(displayName: String) async throws -> String {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        guard let name = DriverDisplayName.normalized(displayName) else { throw DriverError.invalidProfile }
+        let profile = db.collection("driverProfiles").document(user.uid)
+        let result = try await db.runTransaction { transaction, error in
+            do {
+                let existing = try transaction.getDocument(profile)
+                if existing.exists {
+                    guard let saved = existing.data()?["displayName"] as? String,
+                          let clean = DriverDisplayName.normalized(saved) else { throw DriverError.invalidProfile }
+                    return clean
+                }
+                transaction.setData(["displayName": name], forDocument: profile)
+                return name
+            } catch let cause {
+                error?.pointee = cause as NSError
+                return nil
+            }
+        }
+        try Task.checkCancellation()
+        guard auth.currentUser === user else { throw CancellationError() }
+        guard let saved = result as? String else { throw DriverError.invalidProfile }
+        return saved
     }
 
     func shiftHistory() async throws -> [DriverShiftHistoryEntry] {
@@ -206,28 +309,38 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
 
 extension FirebaseShiftDriver: ServiceEventsRepository {
     func serviceEvents() async throws -> [ServiceEvent] {
-        let user = try uid()
+        guard let user = auth.currentUser else { throw DriverError.authorization }
         let snapshot = try await db.collection("serviceEvents")
-            .whereField("driverId", isEqualTo: user).getDocuments(source: .server)
-        return try snapshot.documents.map { item in
-            let row = item.data()
-            guard let plate = row["plate"] as? String,
-                  let type = row["kind"] as? String, let kind = ServiceKind(rawValue: type),
-                  let place = row["place"] as? String, let note = row["note"] as? String,
-                  let value = row["stage"] as? String, let stage = ServiceStage(rawValue: value),
-                  let arrived = row["arrivedAt"] as? Timestamp else { throw ServiceEventError.invalidRecord }
-            return ServiceEvent(
-                id: item.documentID, plate: plate, kind: kind, place: place, note: note, stage: stage,
-                arrivedAt: arrived.dateValue(), handedOverAt: (row["handedOverAt"] as? Timestamp)?.dateValue(),
-                pickedUpAt: (row["pickedUpAt"] as? Timestamp)?.dateValue(),
-                departedAt: (row["departedAt"] as? Timestamp)?.dateValue()
-            )
-        }.sorted { lhs, rhs in
+            .whereField("driverId", isEqualTo: user.uid).getDocuments(source: .server)
+        try checkSession(user)
+        return try snapshot.documents.map { try decodeServiceEvent($0, uid: user.uid) }.sorted { lhs, rhs in
             lhs.arrivedAt == rhs.arrivedAt ? lhs.id < rhs.id : lhs.arrivedAt > rhs.arrivedAt
         }
     }
 
-    func recordArrival(_ draft: ServiceDraft) async throws {
+    func serviceEvent(id: String) async throws -> ServiceEvent {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        let item = try await db.collection("serviceEvents").document(id).getDocument(source: .server)
+        try checkSession(user)
+        return try decodeServiceEvent(item, uid: user.uid)
+    }
+
+    private func decodeServiceEvent(_ item: DocumentSnapshot, uid: String) throws -> ServiceEvent {
+        guard let row = item.data(), row["driverId"] as? String == uid,
+              let plate = row["plate"] as? String,
+              let type = row["kind"] as? String, let kind = ServiceKind(rawValue: type),
+              let place = row["place"] as? String, let note = row["note"] as? String,
+              let value = row["stage"] as? String, let stage = ServiceStage(rawValue: value),
+              let arrived = row["arrivedAt"] as? Timestamp else { throw ServiceEventError.invalidRecord }
+        return ServiceEvent(
+            id: item.documentID, plate: plate, kind: kind, place: place, note: note, stage: stage,
+            arrivedAt: arrived.dateValue(), handedOverAt: (row["handedOverAt"] as? Timestamp)?.dateValue(),
+            pickedUpAt: (row["pickedUpAt"] as? Timestamp)?.dateValue(),
+            departedAt: (row["departedAt"] as? Timestamp)?.dateValue()
+        )
+    }
+
+    func recordArrival(_ draft: ServiceDraft) async throws -> String {
         let user = try uid()
         let row = db.collection("serviceEvents").document()
         _ = try await db.runTransaction { @Sendable transaction, _ in
@@ -238,6 +351,99 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
             ], forDocument: row)
             return nil
         }
+        return row.documentID
+    }
+
+    func uploadServicePhoto(_ jpeg: Data, side: ServicePhotoSide, eventID: String) async throws {
+        guard jpeg.count >= 4, jpeg.count <= ServicePhotoSide.maxJPEGBytes,
+              jpeg.starts(with: [0xff, 0xd8, 0xff]), jpeg.suffix(2).elementsEqual([0xff, 0xd9]) else {
+            throw ServiceEventError.invalidPhoto
+        }
+        let (user, folder) = try photoFolder(eventID: eventID)
+        let metadata = StorageMetadata()
+        metadata.contentType = "image/jpeg"
+        metadata.cacheControl = "private, no-store"
+        // Every side has one stable path, including on retry.
+        _ = try await folder.child("\(side.rawValue).jpg").putDataAsync(jpeg, metadata: metadata)
+        guard auth.currentUser === user else { throw CancellationError() }
+        photoSideCache.invalidate(eventID)
+        photoDataCache.invalidate(PhotoKey(eventID: eventID, side: side))
+        try Task.checkCancellation()
+    }
+
+    func servicePhotoSides(eventID: String) async throws -> [ServicePhotoSide] {
+        let (user, folder) = try photoFolder(eventID: eventID)
+        let sides = try await photoSideCache.value(for: eventID) { [self] in
+            async let front = hasServicePhoto(.front, in: folder)
+            async let right = hasServicePhoto(.right, in: folder)
+            async let left = hasServicePhoto(.left, in: folder)
+            async let rear = hasServicePhoto(.rear, in: folder)
+            let saved = try await [front, right, left, rear]
+            try checkSession(user)
+            return zip(ServicePhotoSide.displayOrder, saved).compactMap { $0.1 ? $0.0 : nil }
+        }
+        try checkSession(user)
+        return sides
+    }
+
+    func downloadServicePhoto(_ side: ServicePhotoSide, eventID: String) async throws -> Data {
+        let (user, folder) = try photoFolder(eventID: eventID)
+        let key = PhotoKey(eventID: eventID, side: side)
+        let bytes = try await photoDataCache.value(for: key, cost: { $0.count }) { [self] in
+            let data = try await folder.child("\(side.rawValue).jpg")
+                .data(maxSize: Int64(ServicePhotoSide.maxJPEGBytes))
+            try checkSession(user)
+            guard data.starts(with: [0xff, 0xd8, 0xff]), data.suffix(2).elementsEqual([0xff, 0xd9]) else {
+                throw ServiceEventError.invalidPhoto
+            }
+            return data
+        }
+        try checkSession(user)
+        return bytes
+    }
+
+    private func hasServicePhoto(_ side: ServicePhotoSide, in folder: StorageReference) async throws -> Bool {
+        do {
+            let metadata = try await folder.child("\(side.rawValue).jpg").getMetadata()
+            return metadata.size > 0
+        } catch let error as NSError where error.domain == StorageErrorDomain
+            && error.code == StorageErrorCode.objectNotFound.rawValue {
+            return false
+        }
+    }
+
+    private func checkSession(_ user: User) throws {
+        try Task.checkCancellation()
+        guard auth.currentUser === user else { throw CancellationError() }
+    }
+
+    private func photoFolder(eventID: String) throws -> (User, StorageReference) {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        guard eventID.utf8.count == 20, eventID.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        }) else { throw ServiceEventError.invalidRecord }
+        try Task.checkCancellation()
+        if photoCacheUser !== user {
+            clearPhotoCache()
+            photoCacheUser = user
+        }
+        if photoStorage == nil {
+            if Self.usesEmulator {
+                let storage = Storage.storage(url: "gs://demo-vehiclelogbook.appspot.com")
+                storage.useEmulator(withHost: "127.0.0.1", port: 9199)
+                photoStorage = storage
+            } else {
+                guard FirebaseApp.app()?.options.storageBucket?.isEmpty == false else {
+                    throw ServiceEventError.photoStorageUnavailable
+                }
+                photoStorage = Storage.storage()
+            }
+        }
+        guard let photoStorage else { throw ServiceEventError.photoStorageUnavailable }
+        photoStorage.maxUploadRetryTime = 30
+        photoStorage.maxDownloadRetryTime = 15
+        photoStorage.maxOperationRetryTime = 15
+        return (user, photoStorage.reference().child("serviceEventPhotos").child(user.uid).child(eventID))
     }
 
     func updateServiceEvent(_ event: ServiceEvent, to stage: ServiceStage) async throws {

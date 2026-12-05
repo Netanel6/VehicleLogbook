@@ -23,7 +23,7 @@ export function decodeServiceEvent(
   id: string,
   value: Record<string, unknown>,
 ): ServiceEvent {
-  const { plate, kind, place, note, stage, arrivedAt } = value;
+  const { driverId, plate, kind, place, note, stage, arrivedAt } = value;
   if (
     typeof plate !== 'string' ||
     !/^[0-9]{7,8}$/.test(plate) ||
@@ -50,6 +50,7 @@ export function decodeServiceEvent(
   if (!datesAgree) throw new Error('Invalid service progression.');
   return {
     id,
+    ...(typeof driverId === 'string' ? { driverId } : {}),
     plate,
     kind,
     place,

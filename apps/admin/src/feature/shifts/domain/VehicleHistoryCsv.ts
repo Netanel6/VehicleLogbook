@@ -24,7 +24,8 @@ const headers = [
   'שלב',
   'סוג שירות',
   'מקום השירות',
-  'ק״מ',
+  'מד אוץ (ק״מ)',
+  'מרחק משמרת (ק״מ)',
   'הערה',
 ];
 
@@ -77,6 +78,9 @@ export function vehicleHistoryCsv(
       service ? kinds[entry.kind] : '',
       service ? safeText(entry.place) : '',
       !service && entry.km !== null ? String(entry.km) : '',
+      entry.type === 'shiftClosed' && entry.distanceKm !== undefined
+        ? String(entry.distanceKm)
+        : '',
       entry.note === null ? '' : safeText(entry.note),
     ]);
   });

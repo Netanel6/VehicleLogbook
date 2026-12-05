@@ -2,9 +2,11 @@ import { useState } from 'react';
 import type {
   ServiceEvent,
   ServiceKind,
+  ServicePhotoSource,
   ServiceStage,
 } from '../domain/ServiceEvent';
 import styles from './Operations.module.css';
+import { ServicePhotoPreview } from './ServicePhotoPreview';
 import { OperationsTime } from './OperationsTime';
 import {
   RecentFilters,
@@ -29,7 +31,13 @@ const stages: Record<ServiceStage, string> = {
   pickedUp: 'קבלת הרכב',
   departed: 'יציאת הרכב',
 };
-export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
+export function ServiceEventsPanel({
+  state,
+  photos,
+}: {
+  state: ServiceEventsState;
+  photos?: ServicePhotoSource | undefined;
+}) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<RecentStatus>('all');
   const shown =
@@ -134,6 +142,13 @@ export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
                           ),
                       )}
                     </dl>
+                    {!state.cached && photos && event.driverId && (
+                      <ServicePhotoPreview
+                        key={event.driverId}
+                        event={event}
+                        photos={photos}
+                      />
+                    )}
                   </li>
                 );
               })}

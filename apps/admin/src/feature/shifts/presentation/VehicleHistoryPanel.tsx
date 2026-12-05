@@ -179,7 +179,18 @@ export function VehicleHistoryPanel({
                       {kinds[entry.kind]} · {entry.place}
                     </p>
                   ) : (
-                    entry.km !== null && <p>{entry.km} ק״מ</p>
+                    <>
+                      {entry.km !== null && (
+                        <p>מד אוץ: {entry.km.toLocaleString('he-IL')} ק״מ</p>
+                      )}
+                      {entry.type === 'shiftClosed' &&
+                        entry.distanceKm !== undefined && (
+                          <p>
+                            מרחק במשמרת:{' '}
+                            {entry.distanceKm.toLocaleString('he-IL')} ק״מ
+                          </p>
+                        )}
+                    </>
                   )}
                   {entry.note && <p className={styles.note}>{entry.note}</p>}
                 </li>

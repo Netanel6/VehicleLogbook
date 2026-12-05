@@ -42,8 +42,45 @@ with a complete HTTPS endpoint returning an array of {id,title,summary}. Errors 
 silently become demo results. There is no production backend or authentication configured.
 
 The app opens the driver shift flow, with Firebase Auth and Firestore behind a repository.
-It does not fall back to demo data. From the driver screen, **אירועי שירות**
-opens the independent service-event flow, even without an active shift.
+It does not fall back to demo data. The driver screen shows the active shift and
+its closing form, or the new-shift form if no shift is active, above **אירועי שירות**.
+After sign-in or session restore, a driver without a saved display name is asked
+to set it once. The driver home greets named users using Israel local time; the
+same name appears beside their shifts in the admin. Profile reads do not rely on
+a device-local flag or copy the login email to Firestore.
+
+The independent service-event flow is available even without an active shift. Open
+**היסטוריית טיפולים** there to review or export completed service events for the signed-in driver.
+
+Open **היסטוריית המשמרות שלי** and choose **ייצוא לאקסל** to share or save an
+`.xlsx` file of the loaded shifts. Both Excel exports use Israel local time
+(`Asia/Jerusalem`), including the offset applicable on each historical date.
+Closed shifts show the difference between the closing and opening odometer
+readings in the app and in Excel. The app previews the difference as the driver
+enters a valid closing reading. The app does not send the exported file automatically.
+
+## Work hours and reminders
+
+In the driver home, open **שעות עבודה** and enable local shift reminders. The app
+requests iOS notification permission only when enabled. Debug builds default to
+8 minutes and allow 1–24 minutes; Release defaults to 8 hours and allows 1–24 hours.
+The two build types use separate settings. Snooze defaults to 15 minutes and is
+configurable. Press and hold an iOS notification for **דחה** and **בטל תזכורת**.
+Closing the shift on this device cancels the reminder. The alert and its buttons
+only affect local notifications, not Firebase. No FCM, APNs key, or server job
+is configured. iOS Focus and notification settings still apply.
+
+## Read and retry behavior
+
+The vehicle driver home, shift history and service events show the navigation
+bar refresh action only after a server failure. There is no pull-to-refresh
+in those screens. Confirmed service writes read back the affected event only;
+if the read fails, the form preserves the prior list and offers a manual retry.
+Treatment previews load on demand and share a bounded, short-lived memory cache
+with the gallery. Identical requests share one read. Uploads invalidate affected
+entries and signing out clears the cache; failures are never cached. The first
+uncached preview still checks the four legacy photo slots. No images persist on
+disk or use public links.
 
 ## Validation status
 Upstream CI is not product validation.

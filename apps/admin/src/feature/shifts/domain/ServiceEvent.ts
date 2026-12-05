@@ -16,6 +16,7 @@ export type ServiceStage = (typeof serviceStages)[number];
 
 export type ServiceEvent = Readonly<{
   id: string;
+  driverId?: string;
   plate: string;
   kind: ServiceKind;
   place: string;
@@ -26,3 +27,10 @@ export type ServiceEvent = Readonly<{
   pickedUpAt: Date | null;
   departedAt: Date | null;
 }>;
+
+export const servicePhotoSides = ['front', 'right', 'rear', 'left'] as const;
+export type ServicePhotoSide = (typeof servicePhotoSides)[number];
+export type ServicePhotoSource = {
+  sides(event: ServiceEvent): Promise<readonly ServicePhotoSide[]>;
+  image(event: ServiceEvent, side: ServicePhotoSide): Promise<Blob>;
+};

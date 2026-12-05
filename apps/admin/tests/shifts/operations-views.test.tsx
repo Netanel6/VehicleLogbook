@@ -33,6 +33,55 @@ const service: ServiceEvent = {
 };
 
 describe('operations views', () => {
+  it('shows odometer distance only for closed shifts and totals the filtered results', async () => {
+    const user = userEvent.setup();
+    render(
+      <ShiftList
+        cached={false}
+        shifts={[
+          shift,
+          {
+            ...shift,
+            id: 'closed1',
+            plate: '1234568',
+            driverName: 'נהג ראשון',
+            closedAt: openedAt,
+            endKm: 75,
+          },
+          {
+            ...shift,
+            id: 'closed2',
+            plate: '1234569',
+            driverName: 'נהג שני',
+            closedAt: openedAt,
+            endKm: 80,
+          },
+          {
+            ...shift,
+            id: 'parked',
+            plate: '1234570',
+            closedAt: openedAt,
+            endKm: shift.startKm,
+          },
+        ]}
+      />,
+    );
+    const live = screen.getByRole('list', { name: 'רכבים במשמרות פתוחות' });
+    const history = screen.getByRole('list', {
+      name: 'היסטוריית משמרות סגורות',
+    });
+    expect(within(live).queryByText('מרחק במשמרת')).not.toBeInTheDocument();
+    expect(within(history).getByText('0 ק״מ')).toBeVisible();
+    expect(screen.getByText(/סך מרחק במשמרות המוצגות/)).toHaveTextContent(
+      '55 ק״מ',
+    );
+    await user.type(screen.getByLabelText('חיפוש לפי רכב או נהג'), 'נהג ראשון');
+    expect(screen.getByText(/סך מרחק במשמרות המוצגות/)).toHaveTextContent(
+      '25 ק״מ',
+    );
+    expect(within(history).queryByText('נהג שני')).not.toBeInTheDocument();
+  });
+
   it('shows one workspace at a time, preserving each independent filter', async () => {
     const user = userEvent.setup();
     render(
@@ -78,18 +127,18 @@ describe('operations views', () => {
     expect(
       screen.queryByRole('heading', { name: 'היסטוריה לפי רכב' }),
     ).not.toBeInTheDocument();
-    const shifts = screen.getByRole('list', { name: 'משמרות' });
-    await user.selectOptions(
-      screen.getByRole('combobox', { name: 'סטטוס' }),
-      'done',
-    );
-    expect(within(shifts).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(shifts).getByText('1234568')).toBeVisible();
-    await user.type(screen.getByLabelText('סינון לפי לוחית'), '123-45-67');
+    const live = screen.getByRole('list', { name: 'רכבים במשמרות פתוחות' });
+    const history = screen.getByRole('list', {
+      name: 'היסטוריית משמרות סגורות',
+    });
+    expect(within(live).getByText('1234567')).toBeVisible();
+    expect(within(history).getByText('1234568')).toBeVisible();
+    await user.type(screen.getByLabelText('חיפוש לפי רכב או נהג'), '123-45-67');
     expect(screen.getByText('אין משמרות שמתאימות לסינון.')).toBeVisible();
+    expect(within(live).getByText('1234567')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'אירועי שירות' }));
     expect(
-      screen.queryByRole('heading', { name: 'משמרות אחרונות' }),
+      screen.queryByRole('heading', { name: 'משמרות פתוחות' }),
     ).not.toBeInTheDocument();
     await user.type(screen.getByLabelText('סינון לפי לוחית או מקום'), 'מוסך');
     expect(screen.getByText('מוסך בדיקה')).toBeVisible();
@@ -99,8 +148,10 @@ describe('operations views', () => {
       screen.getByRole('heading', { name: 'היסטוריה לפי רכב' }),
     ).toBeVisible();
     await user.click(screen.getByRole('button', { name: /^משמרות$/ }));
-    expect(screen.getByLabelText('סינון לפי לוחית')).toHaveValue('123-45-67');
+    expect(screen.getByLabelText('חיפוש לפי רכב או נהג')).toHaveValue(
+      '123-45-67',
+    );
     await user.click(screen.getByRole('button', { name: 'נקה סינון' }));
-    expect(screen.getByText('מוצגות 2 מתוך 2 רשומות אחרונות')).toBeVisible();
+    expect(screen.getByText('מוצגות 1 מתוך 1 משמרות סגורות')).toBeVisible();
   });
 });

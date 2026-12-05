@@ -14,6 +14,17 @@ service cloud.firestore {
     match /members/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
     }
+    match /driverProfiles/{uid} {
+      // No emails or roles are copied from the account. Clients cannot list, edit or delete.
+      allow get: if driver(uid)
+        || (role('admin') && (resource == null || resource.data.keys().hasOnly(['displayName'])));
+      allow create: if driver(uid)
+        && request.resource.data.keys().hasOnly(['displayName'])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() >= 1
+        && request.resource.data.displayName.size() <= 100
+        && request.resource.data.displayName.matches('\\S([^\\r\\n\\t]*\\S)?');
+    }
     match /activeShifts/{uid} {
       allow get: if driver(uid);
       allow create: if driver(uid)

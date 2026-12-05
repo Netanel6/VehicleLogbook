@@ -2,6 +2,15 @@ import Foundation
 import Observation
 import OSLog
 
+enum DriverDisplayName {
+    nonisolated static func normalized(_ value: String) -> String? {
+        let clean = value.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !clean.isEmpty, clean.utf16.count <= 100,
+              !clean.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
+        return clean
+    }
+}
+
 struct VehicleNotice {
     enum Style { case success, warning, error }
     let message: String
@@ -11,11 +20,17 @@ struct VehicleNotice {
 @MainActor
 @Observable
 final class ShiftDriverModel {
-    enum State { case connecting, unavailable, signedOut, ready, blocked }
+    enum State { case connecting, unavailable, signedOut, needsDisplayName, ready, blocked }
 
     private let repository: (any ShiftDriverRepository)?
     private(set) var state: State = .connecting
     private(set) var active: ActiveShift?
+    private(set) var displayName: String?
+    private(set) var profileUnavailable = false
+    private(set) var shiftNeedsRefresh = false
+    var canRetryServer: Bool {
+        state == .blocked || (state == .ready && (shiftNeedsRefresh || profileUnavailable))
+    }
     private(set) var busy = false
     private(set) var notice: VehicleNotice?
     private var localFailure: String?
@@ -29,11 +44,20 @@ final class ShiftDriverModel {
             let signedIn = await repository.restoreSession()
             try Task.checkCancellation()
             guard signedIn else {
-                self.active = nil
+                self.clearSession()
                 self.state = .signedOut
                 return
             }
             try await self.load(repository)
+        }
+    }
+
+    func retryServer() async {
+        guard !busy, canRetryServer else { return }
+        if state == .ready, profileUnavailable, !shiftNeedsRefresh, let repository {
+            await run { try await self.loadProfile(repository) }
+        } else {
+            await refresh()
         }
     }
 
@@ -59,13 +83,33 @@ final class ShiftDriverModel {
         guard let repository else { return }
         await run {
             try repository.signOut()
-            self.active = nil
+            self.clearSession()
             self.state = .signedOut
         }
     }
 
+    func saveDisplayName(_ value: String) async {
+        guard let repository, state == .needsDisplayName else { return }
+        guard let name = DriverDisplayName.normalized(value) else {
+            notice = .init(message: DriverError.invalidProfile.localizedDescription, style: .warning)
+            return
+        }
+        await run {
+            self.displayName = try await repository.createDriverProfile(displayName: name)
+            self.profileUnavailable = false
+            self.state = .ready
+        }
+    }
+
+    private func clearSession() {
+        active = nil
+        displayName = nil
+        profileUnavailable = false
+        shiftNeedsRefresh = false
+    }
+
     func start(plate: String, odometer: String, note: String) async {
-        guard let repository, state == .ready, active == nil else { return }
+        guard let repository, state == .ready, !shiftNeedsRefresh, active == nil else { return }
         let clean = plate.filter { !$0.isWhitespace && $0 != "-" }
         guard clean.utf8.allSatisfy({ (48...57).contains($0) }), (7...8).contains(clean.count),
               let km = Int(odometer), (0...9_999_999).contains(km), note.utf16.count <= 500 else {
@@ -73,7 +117,9 @@ final class ShiftDriverModel {
             return
         }
         await run {
-            let shift = try await repository.open(plate: clean, km: km, note: note)
+            let shift = try await self.confirmShiftWrite {
+                try await repository.open(plate: clean, km: km, note: note)
+            }
             self.active = shift
             self.notice = .init(message: "המשמרת נפתחה ונשמרה.", style: .success)
             if shift.openedAt == nil { self.loadOpeningTime(repository, for: shift.id) }
@@ -81,15 +127,40 @@ final class ShiftDriverModel {
     }
 
     func end(odometer: String, note: String) async {
-        guard let repository, state == .ready, let active else { return }
+        guard let repository, state == .ready, !shiftNeedsRefresh, let active else { return }
         guard let km = Int(odometer), (active.startKm...9_999_999).contains(km), note.utf16.count <= 500 else {
             notice = .init(message: "ק״מ בסיום חייב להיות לפחות כמו בפתיחה, והערה עד 500 תווים.", style: .warning)
             return
         }
         await run {
-            try await repository.close(active, km: km, note: note)
+            try await self.confirmShiftWrite {
+                try await repository.close(active, km: km, note: note)
+            }
             self.active = nil
             self.notice = .init(message: "המשמרת נסגרה והעדכון נשמר.", style: .success)
+        }
+    }
+
+    private func confirmShiftWrite<Value>(_ operation: () async throws -> Value) async throws -> Value {
+        do { return try await operation() }
+        catch {
+            if !(error is CancellationError) && !Task.isCancelled { shiftNeedsRefresh = true }
+            throw error
+        }
+    }
+
+    private func loadProfile(_ repository: any ShiftDriverRepository) async throws {
+        do {
+            let name = try await repository.driverDisplayName()
+            try Task.checkCancellation()
+            displayName = name
+            profileUnavailable = false
+            state = name == nil ? .needsDisplayName : .ready
+        } catch {
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            // A profile error is not evidence of a missing name. Let shift work continue.
+            profileUnavailable = true
+            state = .ready
         }
     }
 
@@ -98,11 +169,12 @@ final class ShiftDriverModel {
             let shift = try await repository.activeShift()
             try Task.checkCancellation()
             active = shift
-            state = .ready
+            shiftNeedsRefresh = false
+            try await loadProfile(repository)
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled && !(error is CancellationError) {
                 recordLocalFailure("Firestore", error)
-                active = nil
+                clearSession()
                 state = .blocked
             }
             throw error
@@ -128,6 +200,7 @@ final class ShiftDriverModel {
         defer { busy = false }
         do { try await operation() }
         catch is CancellationError {}
+        catch let error as DriverSignInError { notice = .init(message: error.localizedDescription, style: .error) }
         catch let error as DriverError { notice = .init(message: error.localizedDescription, style: .error) }
         catch {
             let fallback = "הפעולה לא אומתה מול השרת. בדוק את החיבור ורענן לפני ניסיון נוסף."
