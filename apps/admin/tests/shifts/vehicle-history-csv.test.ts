@@ -6,7 +6,7 @@ const plate = '01234567';
 const winter = new Date('2026-12-05T09:10:11.234Z');
 const summer = new Date('2026-06-05T09:10:11.000Z');
 const header =
-  '"לוחית רישוי","מועד UTC (ISO 8601)","מועד מקומי (Asia/Jerusalem)","שלב","סוג שירות","מקום השירות","ק״מ","הערה"';
+  '"לוחית רישוי","מועד מקומי (שעון ישראל)","שלב","סוג שירות","מקום השירות","ק״מ","הערה"';
 
 describe('vehicle history CSV', () => {
   it('uses a UTF-8 BOM, Hebrew headers, CRLF, and raw plate digits with no formula', () => {
@@ -17,12 +17,13 @@ describe('vehicle history CSV', () => {
       '\uFEFF' +
         header +
         '\r\n' +
-        '"01234567","2026-12-05T09:10:11.234Z","2026-12-05 11:10:11","פתיחת משמרת","","","0","הערת פתיחה"\r\n',
+        '"01234567","05/12/2026 11:10:11 (IL)","פתיחת משמרת","","","0","הערת פתיחה"\r\n',
     );
     const bytes = new TextEncoder().encode(result);
     expect(Array.from(bytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toContain('הערת פתיחה');
     expect(result).not.toContain('="01234567"');
+    expect(result).not.toContain('UTC');
   });
 
   it('exports the displayed order, both shift milestones, optional fields, and correct DST', () => {
@@ -48,9 +49,9 @@ describe('vehicle history CSV', () => {
       vehicleHistoryCsv(plate, entries).slice(1).trimEnd().split('\r\n'),
     ).toEqual([
       header,
-      '"01234567","2026-06-05T09:10:11.000Z","2026-06-05 12:10:11","סגירת משמרת","","","",""',
-      '"01234567","2026-12-05T09:10:11.234Z","2026-12-05 11:10:11","פתיחת משמרת","","","500","בדיקה"',
-      '"01234567","2026-12-05T09:10:11.234Z","2026-12-05 11:10:11","קבלת הרכב","פנצ׳ריה","מרכז א","",""',
+      '"01234567","05/06/2026 12:10:11 (IL)","סגירת משמרת","","","",""',
+      '"01234567","05/12/2026 11:10:11 (IL)","פתיחת משמרת","","","500","בדיקה"',
+      '"01234567","05/12/2026 11:10:11 (IL)","קבלת הרכב","פנצ׳ריה","מרכז א","",""',
     ]);
   });
 

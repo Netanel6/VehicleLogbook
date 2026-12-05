@@ -20,8 +20,7 @@ const kinds: Record<ServiceKind, string> = {
 
 const headers = [
   'לוחית רישוי',
-  'מועד UTC (ISO 8601)',
-  'מועד מקומי (Asia/Jerusalem)',
+  'מועד מקומי (שעון ישראל)',
   'שלב',
   'סוג שירות',
   'מקום השירות',
@@ -44,7 +43,9 @@ function jerusalemTimestamp(at: Date): string {
   const parts = Object.fromEntries(
     localTime.formatToParts(at).map(({ type, value }) => [type, value]),
   );
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  // CSV cannot store widths. The zone suffix keeps automatic spreadsheet
+  // imports from rendering the local date as an undersized numeric cell.
+  return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}:${parts.second} (IL)`;
 }
 
 function safeText(value: string): string {
@@ -71,7 +72,6 @@ export function vehicleHistoryCsv(
     const validTime = Number.isFinite(entry.at.getTime());
     return line([
       plate,
-      validTime ? entry.at.toISOString() : '',
       validTime ? jerusalemTimestamp(entry.at) : '',
       labels[entry.type],
       service ? kinds[entry.kind] : '',

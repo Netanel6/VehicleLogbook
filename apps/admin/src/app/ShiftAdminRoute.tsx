@@ -4,6 +4,7 @@ import { firebaseShiftAdmin } from '@/feature/shifts/data/firebase-admin-client'
 import type { ShiftAdmin } from '@/feature/shifts/domain/Shift';
 import { vehicleHistory } from '@/feature/shifts/domain/VehicleHistory';
 import { vehicleHistoryCsv } from '@/feature/shifts/domain/VehicleHistoryCsv';
+import { vehicleHistoryXlsx } from '@/feature/shifts/domain/VehicleHistoryXlsx';
 import {
   VehicleHistoryPanel,
   type VehicleHistoryState,
@@ -20,15 +21,35 @@ import {
   type ShiftAdminState,
 } from '@/feature/shifts/presentation/ShiftAdminScreen';
 
+function downloadHistoryFile(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const download = document.createElement('a');
+  download.href = url;
+  download.download = filename;
+  document.body.append(download);
+  try {
+    download.click();
+  } finally {
+    download.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
+
 export function ShiftAdminRoute() {
   const [state, setState] = useState<ShiftAdminState>({ mode: 'connecting' });
   const [serviceEvents, setServiceEvents] = useState<ServiceEventsState>({
     mode: 'loading',
   });
   const [history, setHistory] = useState<VehicleHistoryState>({ mode: 'idle' });
-  const historyScope = useRef<{ generation: number; unsubscribe?: () => void }>(
-    { generation: 0 },
-  );
+  const [excelStatus, setExcelStatus] = useState<
+    'idle' | 'preparing' | 'failed'
+  >('idle');
+  const historyScope = useRef<{
+    generation: number;
+    verified: boolean;
+    exporting: boolean;
+    unsubscribe?: () => void;
+  }>({ generation: 0, verified: false, exporting: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repository = useRef<ShiftAdmin | null>(null);
@@ -39,6 +60,8 @@ export function ShiftAdminRoute() {
     const currentHistory = historyScope.current;
     function stopHistory() {
       currentHistory.generation++;
+      currentHistory.verified = false;
+      currentHistory.exporting = false;
       currentHistory.unsubscribe?.();
       delete currentHistory.unsubscribe;
     }
@@ -58,6 +81,7 @@ export function ShiftAdminRoute() {
           stopServices?.();
           stopHistory();
           setHistory({ mode: 'idle' });
+          setExcelStatus('idle');
           setServiceEvents({ mode: 'loading' });
           setState({ mode: signedIn ? 'loading' : 'signedOut' });
           if (signedIn)
@@ -120,31 +144,41 @@ export function ShiftAdminRoute() {
   function clearHistory() {
     const scope = historyScope.current;
     scope.generation++;
+    scope.verified = false;
+    scope.exporting = false;
     scope.unsubscribe?.();
     delete scope.unsubscribe;
     setHistory({ mode: 'idle' });
+    setExcelStatus('idle');
   }
   function searchHistory(plate: string) {
     const service = repository.current;
     if (!service || state.mode !== 'ready') return;
     const scope = historyScope.current;
     const generation = ++scope.generation;
+    scope.verified = false;
+    scope.exporting = false;
     scope.unsubscribe?.();
     setHistory({ mode: 'loading', plate });
+    setExcelStatus('idle');
     scope.unsubscribe = service.observeVehicleHistory(
       plate,
       (shifts, events, cached) => {
-        if (scope.generation === generation)
+        if (scope.generation === generation) {
+          scope.verified = !cached;
           setHistory({
             mode: 'ready',
             plate,
             cached,
             entries: vehicleHistory(plate, shifts, events),
           });
+        }
       },
       () => {
-        if (scope.generation === generation)
+        if (scope.generation === generation) {
+          scope.verified = false;
           setHistory({ mode: 'unavailable', plate });
+        }
       },
     );
   }
@@ -158,18 +192,50 @@ export function ShiftAdminRoute() {
     )
       return;
     const csv = vehicleHistoryCsv(history.plate, history.entries);
-    const url = URL.createObjectURL(
+    downloadHistoryFile(
       new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+      `vehicle-${history.plate}-history.csv`,
     );
-    const download = document.createElement('a');
-    download.href = url;
-    download.download = `vehicle-${history.plate}-history.csv`;
-    document.body.append(download);
+  }
+
+  async function exportExcel() {
+    const scope = historyScope.current;
+    if (
+      state.mode !== 'ready' ||
+      actionScope.current.busy ||
+      history.mode !== 'ready' ||
+      history.cached ||
+      !history.entries.length ||
+      !scope.verified ||
+      scope.exporting
+    )
+      return;
+    const { generation } = scope;
+    const { plate, entries } = history;
+    const canDeliver = () =>
+      scope.generation === generation &&
+      scope.verified &&
+      !actionScope.current.busy &&
+      repository.current !== null;
+    scope.exporting = true;
+    setExcelStatus('preparing');
+    let failed = false;
     try {
-      download.click();
+      const bytes = await vehicleHistoryXlsx(plate, entries);
+      if (!canDeliver()) return;
+      downloadHistoryFile(
+        new Blob([bytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+        `vehicle-${plate}-history.xlsx`,
+      );
+    } catch {
+      failed = canDeliver();
     } finally {
-      download.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      if (scope.generation === generation) {
+        scope.exporting = false;
+        setExcelStatus(failed ? 'failed' : 'idle');
+      }
     }
   }
   return (
@@ -189,6 +255,8 @@ export function ShiftAdminRoute() {
                   onSearch={searchHistory}
                   onClear={clearHistory}
                   onExport={exportHistory}
+                  onExportExcel={() => void exportExcel()}
+                  excelStatus={excelStatus}
                 />
               }
             />

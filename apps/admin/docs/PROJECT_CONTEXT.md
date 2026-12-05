@@ -7,8 +7,9 @@ both Firestore collections. It is independent of the dashboard's latest 100 reco
 shows recorded shift starts/ends and service milestones newest first. The dashboard
 separates recent shifts, recent service events, and full vehicle history into
 distinct views. Recent-list filters apply only to the currently loaded window.
-Admins can download a CSV of the server-confirmed timeline for the selected plate.
-The browser creates the file locally; it is not stored or sent by the app. Firebase
+Admins can download CSV or styled Excel (.xlsx) for the server-confirmed timeline
+of the selected plate. Both reports display Israel time as of each event; Excel
+uses native date cells. The browser creates the files locally and never uploads them. Firebase
 configuration is explicit; the product does not fall back to demo data. The inherited
 catalog is an independent starter demonstration.
 
