@@ -5,8 +5,11 @@ administrator can view recent shifts and service events but cannot edit or delet
 The vehicle history search uses an exact normalized seven- or eight-digit plate across
 both Firestore collections. It is independent of the dashboard's latest 100 records and
 shows recorded shift starts/ends and service milestones newest first. The dashboard
-separates recent shifts, recent service events, and full vehicle history into
-distinct views. Recent-list filters apply only to the currently loaded window.
+separates the shift workspace, recent service events, and exact vehicle history.
+The shift workspace groups every open shift by plate, flags concurrent shifts,
+and separately searches the 100 most recent closures by driver, plate, and Israel date.
+The administrator can read display-name-only driver profiles when provisioned;
+no guessed names or authentication email addresses are shown.
 Admins can download CSV or styled Excel (.xlsx) for the server-confirmed timeline
 of the selected plate. Both reports display Israel time as of each event; Excel
 uses native date cells. The browser creates the files locally and never uploads them. Firebase

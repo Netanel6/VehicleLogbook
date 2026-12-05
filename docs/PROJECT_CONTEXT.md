@@ -23,8 +23,9 @@ is a separate starter demonstration. No applications or production data are depl
 Service events can be recorded without a shift: the driver records arrival and,
 if applicable, handover, pickup and departure as separate server timestamps.
 The administrator can monitor events alongside shifts. Editable historical event
-times, audit history, service-place presets, image attachments, OCR and manual email
-delivery are not yet implemented.
+times, audit history, service-place presets, OCR and manual email delivery are not yet
+implemented. Optional iOS photos for four sides are supported by the local Storage
+emulator; no cloud bucket or Storage rules were deployed for this change.
 
 ## Provenance
 WebStarter: f9bfb1ef4327f4c82060c830df278ecd2f37defb.
