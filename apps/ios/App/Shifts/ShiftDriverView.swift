@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ShiftDriverView: View {
     @State var model: ShiftDriverModel
     let serviceRepository: (any ServiceEventsRepository)?
+    @State private var reminders = ShiftReminderCenter.shared
     @State private var email = ""
     @State private var password = ""
     @State private var displayNameDraft = ""
@@ -81,7 +82,10 @@ struct ShiftDriverView: View {
         .task { if model.state == .connecting { await model.refresh() } }
         .onChange(of: model.state, initial: true) { _, state in
             if state != .needsDisplayName { displayNameDraft = "" }
+            syncReminder()
         }
+        .onChange(of: model.active?.id) { _, _ in syncReminder() }
+        .onChange(of: model.active?.openedAt) { _, _ in syncReminder() }
     }
 
     private var displayNameOnboarding: some View {
@@ -274,11 +278,35 @@ struct ShiftDriverView: View {
 
     private var sessionActions: some View {
         Section {
+            if model.state == .ready {
+                NavigationLink {
+                    ShiftReminderSettingsView(reminders: reminders)
+                } label: {
+                    Label("שעות עבודה", systemImage: "bell")
+                }
+                .accessibilityIdentifier("driver-work-hours")
+            }
             Button {
                 Task { await model.signOut(); if model.state == .signedOut { resetForm() } }
             } label: {
                 Label("התנתקות", systemImage: "rectangle.portrait.and.arrow.forward")
             }
+        }
+    }
+
+    private func syncReminder() {
+        switch model.state {
+        case .ready, .needsDisplayName:
+            if let shift = model.active {
+                reminders.track(shiftID: shift.id, openedAt: shift.openedAt)
+            } else {
+                reminders.untrack(keepPlan: false)
+            }
+        case .signedOut:
+            reminders.untrack(keepPlan: true)
+        case .connecting, .blocked, .unavailable:
+            // An unconfirmed read must not cancel an existing reminder.
+            break
         }
     }
 
@@ -429,5 +457,63 @@ struct VehicleNoticeRow: View {
         }
         .font(.subheadline)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ShiftReminderSettingsView: View {
+    let reminders: ShiftReminderCenter
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("תזכורת למשמרת פתוחה", isOn: Binding(
+                    get: { reminders.enabled },
+                    set: { enabled in Task { await reminders.setEnabled(enabled) } }
+                ))
+                .disabled(reminders.requesting)
+                Stepper(value: Binding(get: { reminders.delay }, set: reminders.setDelay), in: 1...24) {
+                    LabeledContent("תזכורת אחרי", value: delayLabel)
+                }
+                .disabled(!reminders.enabled)
+                Stepper(value: Binding(get: { reminders.snoozeMinutes }, set: reminders.setSnoozeMinutes), in: 1...60) {
+                    LabeledContent("משך דחייה", value: "\(reminders.snoozeMinutes) דק׳")
+                }
+                .disabled(!reminders.enabled)
+                if reminders.enabled, reminders.authorization == .denied {
+                    Label("ההתראות כבויות ליישום בהגדרות iOS.", systemImage: "bell.slash")
+                        .font(.subheadline)
+                    Button("פתח הגדרות iOS") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
+                if reminders.deliveryError {
+                    Label("לא ניתן לתזמן את ההתראה כרגע.", systemImage: "exclamationmark.circle")
+                        .font(.subheadline)
+                }
+            } header: {
+                Text("תזכורת לסיום משמרת")
+            } footer: {
+                Text("הזמן נספר מפתיחת המשמרת. התזכורת מקומית למכשיר, ודחייה או ביטול לא סוגרים את המשמרת.")
+            }
+            #if DEBUG
+            Section {
+                Label("בגרסת הפיתוח הזמן נמדד בדקות כדי שאפשר יהיה לבדוק מהר.", systemImage: "clock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            #endif
+        }
+        .navigationTitle("שעות עבודה")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { reminders.didBecomeActive() }
+    }
+
+    private var delayLabel: String {
+        #if DEBUG
+        return reminders.delay == 1 ? "דקה אחת" : "\(reminders.delay) דקות"
+        #else
+        return reminders.delay == 1 ? "שעה אחת" : "\(reminders.delay) שעות"
+        #endif
     }
 }
