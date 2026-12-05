@@ -18,11 +18,14 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 
 const projectId = 'demo-vehiclelogbook';
-const root = `http://127.0.0.1:8080/v1/projects/${projectId}/databases/(default)/documents`;
+const firestorePort = Number(process.env.VEHICLE_TEST_FIRESTORE_PORT ?? 8080);
+const authPort = Number(process.env.VEHICLE_TEST_AUTH_PORT ?? 9099);
+const root = `http://127.0.0.1:${firestorePort}/v1/projects/${projectId}/databases/(default)/documents`;
 const secret = 'Emulator-only-vehicle-shifts';
 const suffix = Date.now();
 const clients = [];
@@ -33,9 +36,11 @@ async function client(name, role) {
   );
   clients.push(app);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://127.0.0.1:${authPort}`, {
+    disableWarnings: true,
+  });
   const db = getFirestore(app);
-  connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  connectFirestoreEmulator(db, '127.0.0.1', firestorePort);
   if (!role) return { db };
   const { user } = await createUserWithEmailAndPassword(
     auth,
@@ -89,6 +94,34 @@ try {
   const other = await client('other', 'driver');
   const admin = await client('admin', 'admin');
   const anon = await client('anonymous');
+  const profile = doc(admin.db, 'driverProfiles', driver.uid);
+  const ownProfile = doc(driver.db, 'driverProfiles', driver.uid);
+  assert.equal((await getDocFromServer(ownProfile)).exists(), false);
+  assert.equal((await getDocFromServer(profile)).exists(), false);
+  await denied(getDocFromServer(doc(other.db, 'driverProfiles', driver.uid)));
+  await denied(getDocFromServer(doc(anon.db, 'driverProfiles', driver.uid)));
+  await denied(getDocsFromServer(collection(admin.db, 'driverProfiles')));
+  await denied(getDocsFromServer(collection(driver.db, 'driverProfiles')));
+  await denied(
+    setDoc(doc(other.db, 'driverProfiles', driver.uid), {
+      displayName: 'Wrong account',
+    }),
+  );
+  await denied(setDoc(profile, { displayName: 'Admin cannot create' }));
+  for (const displayName of [
+    '',
+    '   ',
+    ' Leading',
+    'Trailing ',
+    'One\nTwo',
+    'a'.repeat(101),
+    42,
+  ]) {
+    await denied(setDoc(ownProfile, { displayName }));
+  }
+  await denied(
+    setDoc(ownProfile, { displayName: 'Valid', email: driver.email }),
+  );
   const marker = doc(driver.db, 'activeShifts', driver.uid);
   const shift = doc(collection(driver.db, 'shifts'));
   await denied(
@@ -124,6 +157,14 @@ try {
       .data().status,
     'open',
   );
+  assert.equal(
+    (
+      await getDocsFromServer(
+        query(collection(admin.db, 'shifts'), where('status', '==', 'open')),
+      )
+    ).docs.some((d) => d.id === shift.id),
+    true,
+  );
   await denied(finish(driver, shift, marker, { endKm: 49 }));
   await denied(finish(driver, shift, marker, { startKm: 0 }));
   await denied(deleteDoc(marker));
@@ -141,18 +182,55 @@ try {
     await page.getByLabel('כתובת אימייל').fill(admin.email);
     await page.getByLabel('סיסמה').fill(secret);
     await page.getByRole('button', { name: 'כניסה למנהל' }).click();
-    await page.getByText('משמרת פתוחה', { exact: true }).waitFor();
+    await page
+      .getByRole('list', { name: 'רכבים במשמרות פתוחות' })
+      .getByText(`נהג · ${driver.uid.slice(-6)}`, { exact: true })
+      .waitFor();
+  }
+  await setDoc(ownProfile, { displayName: 'נהג הדגמה' });
+  assert.equal(
+    (await getDocFromServer(ownProfile)).data().displayName,
+    'נהג הדגמה',
+  );
+  assert.equal(
+    (await getDocFromServer(profile)).data().displayName,
+    'נהג הדגמה',
+  );
+  await denied(setDoc(ownProfile, { displayName: 'Cannot edit' }));
+  await denied(deleteDoc(ownProfile));
+  if (page) {
+    await page
+      .getByRole('list', { name: 'רכבים במשמרות פתוחות' })
+      .getByText('נהג הדגמה')
+      .waitFor();
   }
   await finish(driver, shift, marker);
   if (page) {
-    await page.getByText('משמרת סגורה', { exact: true }).waitFor();
+    await page
+      .getByRole('list', { name: 'היסטוריית משמרות סגורות' })
+      .getByText('נהג הדגמה')
+      .waitFor();
+    await page
+      .getByRole('list', { name: 'היסטוריית משמרות סגורות' })
+      .getByText('מרחק במשמרת')
+      .waitFor();
+    const total = await page.getByText(/סך מרחק במשמרות המוצגות/).textContent();
+    assert.match(total, /25 ק״מ/);
     await page.getByRole('button', { name: 'התנתקות' }).click();
     await page.getByRole('button', { name: 'כניסה למנהל' }).waitFor();
     console.log(
       'Admin browser: Auth emulator sign-in and live shift update passed.',
     );
   }
-  const closed = (await getDocsFromServer(adminList)).docs
+  const closed = (
+    await getDocsFromServer(
+      query(
+        collection(admin.db, 'shifts'),
+        orderBy('closedAt', 'desc'),
+        limit(100),
+      ),
+    )
+  ).docs
     .find((s) => s.id === shift.id)
     .data();
   assert.equal(closed.status, 'closed');
@@ -163,7 +241,7 @@ try {
   await denied(deleteDoc(shift));
   await start(driver, doc(collection(driver.db, 'shifts')), marker);
   console.log(
-    'Firebase emulator: atomic shift lifecycle, role isolation, immutable start fields and admin query passed.',
+    'Firebase emulator: driver profile ownership, atomic shift lifecycle, role isolation and admin query passed.',
   );
 } finally {
   await browser?.close();

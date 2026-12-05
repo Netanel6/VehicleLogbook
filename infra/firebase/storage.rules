@@ -1,0 +1,30 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /serviceEventPhotos/{driverId}/{eventId}/{filename} {
+      function eventBelongsToDriver() {
+        let event = firestore.get(/databases/(default)/documents/serviceEvents/$(eventId));
+        return event != null && event.data != null && event.data.driverId == driverId;
+      }
+
+      function isAdmin() {
+        let member = firestore.get(/databases/(default)/documents/members/$(request.auth.uid));
+        return member != null && member.data != null && member.data.role == 'admin';
+      }
+
+      function validObject() {
+        return eventId.matches('^[A-Za-z0-9]{20}$')
+          && filename.matches('^(front|right|rear|left)[.]jpg$');
+      }
+
+      allow get: if request.auth != null && validObject()
+        && (request.auth.uid == driverId || isAdmin())
+        && eventBelongsToDriver();
+      allow create, update: if request.auth != null && request.auth.uid == driverId
+        && validObject() && eventBelongsToDriver()
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size >= 4
+        && request.resource.size <= 8 * 1024 * 1024;
+    }
+  }
+}
