@@ -37,10 +37,16 @@ export function VehicleHistoryPanel({
   state,
   onSearch,
   onClear,
+  onExport,
+  onExportExcel,
+  excelStatus = 'idle',
 }: {
   state: VehicleHistoryState;
   onSearch: (plate: string) => void;
   onClear: () => void;
+  onExport?: () => void;
+  onExportExcel?: () => void;
+  excelStatus?: 'idle' | 'preparing' | 'failed';
 }) {
   const [input, setInput] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -99,8 +105,42 @@ export function VehicleHistoryPanel({
         </p>
       )}
       {state.mode !== 'idle' && (
-        <p className={styles.rollup}>
-          תוצאות עבור <bdi dir="ltr">{state.plate}</bdi>
+        <div className={styles.rowHeading}>
+          <p className={styles.rollup}>
+            תוצאות עבור <bdi dir="ltr">{state.plate}</bdi>
+          </p>
+          {state.mode === 'ready' &&
+            !state.cached &&
+            state.entries.length > 0 && (
+              <div className={styles.historyControls}>
+                {onExportExcel && (
+                  <button
+                    className={styles.button}
+                    type="button"
+                    onClick={onExportExcel}
+                    disabled={excelStatus === 'preparing'}
+                  >
+                    {excelStatus === 'preparing'
+                      ? 'מכין Excel…'
+                      : 'הורדת Excel'}
+                  </button>
+                )}
+                {onExport && (
+                  <button
+                    className={styles.button}
+                    type="button"
+                    onClick={onExport}
+                  >
+                    הורדת CSV
+                  </button>
+                )}
+              </div>
+            )}
+        </div>
+      )}
+      {excelStatus === 'failed' && state.mode === 'ready' && !state.cached && (
+        <p className={styles.notice} role="alert">
+          לא ניתן להכין את קובץ ה־Excel. נסה שוב.
         </p>
       )}
       {state.mode === 'loading' && (
