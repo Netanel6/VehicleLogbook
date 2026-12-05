@@ -13,16 +13,15 @@ recorded vehicle holder, never infer the actual driver. Manual email sending: se
 or several reports and recipients from a managed list. No fixed recipient in code.
 Admin manages places, service types, recipients, reports and permissions.
 
-## Proposed next increment
-Agree on Firestore schema, event time versus recorded time, audit writes, authorization,
-and offline behavior. Then implement login and one complete open/close shift flow across
-both apps. Implement service custody, history, attachments/OCR and email afterwards.
-
 ## Current implementation
-Scaffolding only. Demos retained to keep buildable baselines; not business features.
-No Firebase dependencies, project IDs, live credentials, auth, database rules or deployments.
-No shared executable Swift/TypeScript domain package. Document wire contracts centrally
-when implemented, and validate each platform against the same fixtures.
+
+Firebase Email/Password sign-in, driver/admin roles, atomic shift opening and closing
+with one active shift per driver, and a real-time admin shifts list. See the
+[Firebase data contract and setup](../infra/firebase/README.md). The inherited catalog
+is a separate starter demonstration. No applications or production data are deployed.
+
+Editable historical event time with audit history, service events, image attachments,
+OCR and manual email delivery are not yet implemented.
 
 ## Provenance
 WebStarter: f9bfb1ef4327f4c82060c830df278ecd2f37defb.
@@ -30,4 +29,10 @@ iOSStarter: fa086ab50b47f3be24ef51c3d95689ccff231a01.
 Source repositories remain unchanged. Source validation is not product validation.
 
 ## Validation
-Admin: npm ci, typecheck, lint/boundaries, formatting, 54 unit/component tests and docs checks passed locally (Node 24.22.3, npm 11.19.1). Production build passed on retry after Next.js emitted a known-security-vulnerability warning; upgrading the inherited version is a release blocker. Browser E2E and product iOS build not run locally. This environment has no Xcode/Swift. Root CI provides those checks.
+
+Web: type checks, lint, formatting, 54 tests, documentation links and production build
+passed. Upgraded Next.js to 16.5.0 and pinned gRPC to a patched compatible release;
+`npm audit --omit=dev` found no vulnerabilities on the tested lockfile.
+Swift package: 3 tests passed. Firebase Emulator Suite verified the opening and
+closing lifecycle, the single active shift, admin queries and blocked unauthorized
+writes. This does not verify a customer's account or a physical iPhone.

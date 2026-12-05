@@ -9,3 +9,6 @@ DerivedData/
 GoogleService-Info.plist
 *.p12
 *.mobileprovision
+
+# Local Firebase emulator outputs
+*-debug.log

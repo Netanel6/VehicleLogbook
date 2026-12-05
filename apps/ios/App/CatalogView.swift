@@ -64,5 +64,3 @@ struct CatalogView: View {
         .task { if case .idle = model.state { await model.load() } }
     }
 }
-
-#Preview { RootView(repository: DemoCatalogRepository()) }
