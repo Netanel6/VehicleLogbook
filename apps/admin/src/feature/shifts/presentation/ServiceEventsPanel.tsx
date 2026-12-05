@@ -3,6 +3,8 @@ import type {
   ServiceKind,
   ServiceStage,
 } from '../domain/ServiceEvent';
+import styles from './Operations.module.css';
+import { OperationsTime } from './OperationsTime';
 
 export type ServiceEventsState =
   | { mode: 'loading' | 'unavailable' }
@@ -21,29 +23,36 @@ const stages: Record<ServiceStage, string> = {
   pickedUp: 'קבלת הרכב',
   departed: 'יציאת הרכב',
 };
-const format = new Intl.DateTimeFormat('he-IL', {
-  timeZone: 'Asia/Jerusalem',
-  dateStyle: 'short',
-  timeStyle: 'short',
-});
-
 export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
   return (
-    <section aria-labelledby="service-events-title">
-      <h2 id="service-events-title">אירועי שירות</h2>
-      {state.mode === 'loading' && <p role="status">טוען אירועי שירות…</p>}
+    <section className={styles.section} aria-labelledby="service-events-title">
+      <header>
+        <h2 id="service-events-title" tabIndex={-1}>
+          אירועי שירות
+        </h2>
+        <p className={styles.subtle}>מקום השירות והשלבים שנרשמו לכל רכב</p>
+      </header>
+      {state.mode === 'loading' && (
+        <p className={styles.notice} role="status">
+          טוען אירועי שירות…
+        </p>
+      )}
       {state.mode === 'unavailable' && (
-        <p role="alert">לא ניתן לטעון אירועי שירות.</p>
+        <p className={styles.notice} role="alert">
+          לא ניתן לטעון אירועי שירות.
+        </p>
       )}
       {state.mode === 'ready' && (
         <>
           {state.cached && (
-            <p role="status">אירועי השירות מוצגים מהמטמון; ממתין לשרת.</p>
+            <p className={styles.notice} role="status">
+              אירועי השירות מוצגים מהמטמון; ממתין לשרת.
+            </p>
           )}
           {state.events.length === 0 ? (
-            <p>אין אירועי שירות להצגה.</p>
+            <p className={styles.empty}>אין אירועי שירות להצגה.</p>
           ) : (
-            <ul aria-label="אירועי שירות">
+            <ul className={styles.rows} aria-label="אירועי שירות">
               {state.events.map((event) => {
                 const timeline = [
                   ['הגעה', event.arrivedAt],
@@ -52,24 +61,38 @@ export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
                   ['יציאת הרכב', event.departedAt],
                 ] as const;
                 return (
-                  <li key={event.id}>
-                    <h3>
-                      {kinds[event.kind]} · <bdi>{event.plate}</bdi>
-                    </h3>
-                    <p>
-                      {event.place} · {stages[event.stage]}
-                    </p>
-                    {event.note && <p>{event.note}</p>}
-                    <dl>
+                  <li className={styles.row} key={event.id}>
+                    <div className={styles.rowHeading}>
+                      <div>
+                        <h3>
+                          {kinds[event.kind]} ·{' '}
+                          <bdi className={styles.plate} dir="ltr">
+                            {event.plate}
+                          </bdi>
+                        </h3>
+                        <p className={styles.rollup}>{event.place}</p>
+                      </div>
+                      <span
+                        className={styles.status}
+                        data-active={event.stage !== 'departed'}
+                        aria-label={`שלב נוכחי: ${stages[event.stage]}`}
+                      >
+                        {stages[event.stage]}
+                      </span>
+                    </div>
+                    {event.note && (
+                      <p className={styles.note}>
+                        <strong>הערה:</strong> {event.note}
+                      </p>
+                    )}
+                    <dl className={styles.metrics}>
                       {timeline.map(
                         ([label, at]) =>
                           at && (
-                            <div key={label}>
+                            <div className={styles.metric} key={label}>
                               <dt>{label}</dt>
                               <dd>
-                                <time dateTime={at.toISOString()}>
-                                  {format.format(at)}
-                                </time>
+                                <OperationsTime at={at} />
                               </dd>
                             </div>
                           ),
