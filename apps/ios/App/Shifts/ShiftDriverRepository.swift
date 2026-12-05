@@ -49,8 +49,18 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
     private let auth: Auth
     private let db: Firestore
 
+    static var usesEmulator: Bool {
+        #if VEHICLE_FIREBASE_EMULATOR && targetEnvironment(simulator)
+        true
+        #elseif DEBUG && targetEnvironment(simulator)
+        ProcessInfo.processInfo.arguments.contains("--firebase-emulator")
+        #else
+        false
+        #endif
+    }
+
     static func connect() throws -> FirebaseShiftDriver {
-        let useEmulator = ProcessInfo.processInfo.arguments.contains("--firebase-emulator")
+        let useEmulator = usesEmulator
         if FirebaseApp.app() == nil {
             if useEmulator {
                 let config = FirebaseOptions(googleAppID: "1:1234567890:ios:1234567890abcdef", gcmSenderID: "1234567890")

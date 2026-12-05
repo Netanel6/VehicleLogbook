@@ -130,7 +130,7 @@ final class ShiftDriverModel {
     private func recordLocalFailure(_ stage: String, _ error: any Error) {
         #if DEBUG
         guard !Task.isCancelled,
-              ProcessInfo.processInfo.arguments.contains("--firebase-emulator") else { return }
+              FirebaseShiftDriver.usesEmulator else { return }
         let issue = error as NSError
         let cause = issue.userInfo[NSUnderlyingErrorKey] as? NSError
         let suffix = cause.map { " (\($0.domain) \($0.code))" } ?? ""

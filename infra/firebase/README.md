@@ -11,8 +11,10 @@ firebase emulators:start --project demo-vehiclelogbook --only auth,firestore
 Create synthetic Auth users and seed `members/<uid>` with `role: "driver"` or
 `role: "admin"` using privileged emulator tooling. For the admin, run
 `NEXT_PUBLIC_VEHICLE_FIREBASE_MODE=emulator npm run dev` in `apps/admin`
-and open `/shifts`. Add the Xcode scheme launch argument `--firebase-emulator`
-for the iOS simulator. Do not reuse real credentials or records.
+and open `/shifts`. In Xcode, select `VehicleLogbook-Emulator` for simulator runs.
+This build still uses loopback Firebase when opened from the simulator Home
+Screen. Use the regular `VehicleLogbook` scheme for Firebase development cloud.
+Do not reuse real credentials or records.
 
 ## Development cloud
 
@@ -48,7 +50,7 @@ memberships or edit roles. No application hosting or customer accounts are neede
 ## Service events
 
 A signed-in driver opens **אירועי שירות** from the iPhone shift screen, whether or
-not a shift is open. Build and run with the same emulator argument. Enter a plate,
+not a shift is open. Build and run with the same emulator scheme. Enter a plate,
 service type (garage, wash, tires, fuel device, other), place (free text) and
 optional note. **רישום הגעה** creates the event. For a vehicle left in service,
 record handover, pickup, then departure separately. For a visit without a
