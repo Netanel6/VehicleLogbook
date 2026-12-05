@@ -53,5 +53,30 @@ service cloud.firestore {
         && get(active(request.auth.uid)).data.shiftId == id
         && !existsAfter(active(request.auth.uid));
     }
+    function serviceStep(from, to, timeField) {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.stage == from && after.stage == to
+        && after.diff(before).affectedKeys().hasOnly(['stage', timeField])
+        && after[timeField] == request.time;
+    }
+    match /serviceEvents/{id} {
+      allow get, list: if role('admin') || driver(resource.data.driverId);
+      allow create: if driver(request.resource.data.driverId)
+        && id.matches('[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['driverId','plate','kind','place','note','stage','arrivedAt'])
+        && request.resource.data.plate is string && request.resource.data.plate.matches('[0-9]{7,8}')
+        && request.resource.data.kind in ['garage','wash','tires','fuelDevice','other']
+        && request.resource.data.place is string
+        && request.resource.data.place.size() > 0 && request.resource.data.place.size() <= 120
+        && request.resource.data.place.matches('.*[^ ].*')
+        && note(request.resource.data.note) && request.resource.data.stage == 'arrived'
+        && request.resource.data.arrivedAt == request.time;
+      allow update: if driver(resource.data.driverId)
+        && (serviceStep('arrived', 'handedOver', 'handedOverAt')
+          || serviceStep('handedOver', 'pickedUp', 'pickedUpAt')
+          || serviceStep('arrived', 'departed', 'departedAt')
+          || serviceStep('pickedUp', 'departed', 'departedAt'));
+    }
   }
 }

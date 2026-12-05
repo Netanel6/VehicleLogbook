@@ -19,6 +19,7 @@ import {
   query,
 } from 'firebase/firestore';
 import type { Shift, ShiftAdmin } from '../domain/Shift';
+import { decodeServiceEvent } from './service-event-decoder';
 
 export function decodeShift(id: string, value: Record<string, unknown>): Shift {
   const {
@@ -109,6 +110,54 @@ export function firebaseShiftAdmin(): ShiftAdmin {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099');
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
   }
+  function observeLatest<T>(
+    path: 'shifts' | 'serviceEvents',
+    sortBy: 'openedAt' | 'arrivedAt',
+    decode: (id: string, value: Record<string, unknown>) => T,
+    next: (rows: readonly T[], cached: boolean) => void,
+    failed: () => void,
+  ): () => void {
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+    const user = auth.currentUser;
+    if (!user) {
+      failed();
+      return () => {};
+    }
+    void getDocFromServer(doc(db, 'members', user.uid))
+      .then((member) => {
+        if (!active || auth.currentUser?.uid !== user.uid) return;
+        if (member.data()?.role !== 'admin') {
+          failed();
+          return;
+        }
+        unsubscribe = onSnapshot(
+          query(collection(db, path), orderBy(sortBy, 'desc'), limit(100)),
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            if (!active || auth.currentUser?.uid !== user.uid) return;
+            try {
+              next(
+                snapshot.docs.map((item) => decode(item.id, item.data())),
+                snapshot.metadata.fromCache,
+              );
+            } catch {
+              failed();
+            }
+          },
+          () => {
+            if (active) failed();
+          },
+        );
+      })
+      .catch(() => {
+        if (active) failed();
+      });
+    return () => {
+      active = false;
+      unsubscribe?.();
+    };
+  }
   instance = {
     observeSession(next) {
       return onAuthStateChanged(auth, (user) => next(Boolean(user)));
@@ -120,52 +169,16 @@ export function firebaseShiftAdmin(): ShiftAdmin {
       await signOut(auth);
     },
     observeShifts(next, failed) {
-      let active = true;
-      let unsubscribe: (() => void) | undefined;
-      const user = auth.currentUser;
-      if (!user) {
-        failed();
-        return () => {};
-      }
-      void getDocFromServer(doc(db, 'members', user.uid))
-        .then((member) => {
-          if (!active) return;
-          if (member.data()?.role !== 'admin') {
-            failed();
-            return;
-          }
-          unsubscribe = onSnapshot(
-            query(
-              collection(db, 'shifts'),
-              orderBy('openedAt', 'desc'),
-              limit(100),
-            ),
-            { includeMetadataChanges: true },
-            (snapshot) => {
-              if (!active) return;
-              try {
-                next(
-                  snapshot.docs.map((item) =>
-                    decodeShift(item.id, item.data()),
-                  ),
-                  snapshot.metadata.fromCache,
-                );
-              } catch {
-                failed();
-              }
-            },
-            () => {
-              if (active) failed();
-            },
-          );
-        })
-        .catch(() => {
-          if (active) failed();
-        });
-      return () => {
-        active = false;
-        unsubscribe?.();
-      };
+      return observeLatest('shifts', 'openedAt', decodeShift, next, failed);
+    },
+    observeServiceEvents(next, failed) {
+      return observeLatest(
+        'serviceEvents',
+        'arrivedAt',
+        decodeServiceEvent,
+        next,
+        failed,
+      );
     },
   };
   return instance;

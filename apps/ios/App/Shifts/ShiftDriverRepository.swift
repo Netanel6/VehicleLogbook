@@ -56,7 +56,11 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
         let driver = FirebaseShiftDriver(auth: Auth.auth(), db: Firestore.firestore())
         if useEmulator {
             driver.auth.useEmulator(withHost: "127.0.0.1", port: 9099)
-            driver.db.useEmulator(withHost: "127.0.0.1", port: 8080)
+            let settings = driver.db.settings
+            settings.host = "127.0.0.1:8080"
+            // The loopback emulator serves cleartext HTTP/2, unlike Cloud Firestore.
+            settings.isSSLEnabled = false
+            driver.db.settings = settings
         }
         return driver
     }
@@ -127,6 +131,64 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
                     "endKm": km, "endNote": note, "closedAt": FieldValue.serverTimestamp(), "status": "closed"
                 ], forDocument: row)
                 transaction.deleteDocument(marker)
+                return nil
+            } catch let cause {
+                error?.pointee = cause as NSError
+                return nil
+            }
+        }
+    }
+}
+
+extension FirebaseShiftDriver: ServiceEventsRepository {
+    func serviceEvents() async throws -> [ServiceEvent] {
+        let user = try uid()
+        let snapshot = try await db.collection("serviceEvents")
+            .whereField("driverId", isEqualTo: user).getDocuments(source: .server)
+        return try snapshot.documents.map { item in
+            let row = item.data()
+            guard let plate = row["plate"] as? String,
+                  let type = row["kind"] as? String, let kind = ServiceKind(rawValue: type),
+                  let place = row["place"] as? String, let note = row["note"] as? String,
+                  let value = row["stage"] as? String, let stage = ServiceStage(rawValue: value),
+                  let arrived = row["arrivedAt"] as? Timestamp else { throw ServiceEventError.invalidRecord }
+            return ServiceEvent(
+                id: item.documentID, plate: plate, kind: kind, place: place, note: note, stage: stage,
+                arrivedAt: arrived.dateValue(), handedOverAt: (row["handedOverAt"] as? Timestamp)?.dateValue(),
+                pickedUpAt: (row["pickedUpAt"] as? Timestamp)?.dateValue(),
+                departedAt: (row["departedAt"] as? Timestamp)?.dateValue()
+            )
+        }.sorted { lhs, rhs in
+            lhs.arrivedAt == rhs.arrivedAt ? lhs.id < rhs.id : lhs.arrivedAt > rhs.arrivedAt
+        }
+    }
+
+    func recordArrival(_ draft: ServiceDraft) async throws {
+        let user = try uid()
+        let row = db.collection("serviceEvents").document()
+        _ = try await db.runTransaction { @Sendable transaction, _ in
+            transaction.setData([
+                "driverId": user, "plate": draft.plate, "kind": draft.kind.rawValue,
+                "place": draft.place, "note": draft.note, "stage": ServiceStage.arrived.rawValue,
+                "arrivedAt": FieldValue.serverTimestamp()
+            ], forDocument: row)
+            return nil
+        }
+    }
+
+    func updateServiceEvent(_ event: ServiceEvent, to stage: ServiceStage) async throws {
+        guard event.stage.next.contains(stage) else { throw ServiceEventError.changed }
+        let user = try uid()
+        let row = db.collection("serviceEvents").document(event.id)
+        let previous = event.stage.rawValue
+        _ = try await db.runTransaction { @Sendable transaction, error in
+            do {
+                let existing = try transaction.getDocument(row)
+                guard existing.data()?["driverId"] as? String == user,
+                      existing.data()?["stage"] as? String == previous else { throw ServiceEventError.changed }
+                transaction.updateData([
+                    "stage": stage.rawValue, stage.timestampField: FieldValue.serverTimestamp()
+                ], forDocument: row)
                 return nil
             } catch let cause {
                 error?.pointee = cause as NSError

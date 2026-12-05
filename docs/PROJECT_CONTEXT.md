@@ -20,8 +20,11 @@ with one active shift per driver, and a real-time admin shifts list. See the
 [Firebase data contract and setup](../infra/firebase/README.md). The inherited catalog
 is a separate starter demonstration. No applications or production data are deployed.
 
-Editable historical event time with audit history, service events, image attachments,
-OCR and manual email delivery are not yet implemented.
+Service events can be recorded without a shift: the driver records arrival and,
+if applicable, handover, pickup and departure as separate server timestamps.
+The administrator can monitor events alongside shifts. Editable historical event
+times, audit history, service-place presets, image attachments, OCR and manual email
+delivery are not yet implemented.
 
 ## Provenance
 WebStarter: f9bfb1ef4327f4c82060c830df278ecd2f37defb.

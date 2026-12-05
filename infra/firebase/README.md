@@ -44,3 +44,32 @@ memberships or edit roles. No application hosting or customer accounts are neede
 - Times reflect when the server recorded the action. Historical event times,
   explicit correction history, multiple organizations, service events, images and
   email are not implemented and must not be inferred from this increment.
+
+## Service events
+
+A signed-in driver opens **אירועי שירות** from the iPhone shift screen, whether or
+not a shift is open. Build and run with the same emulator argument. Enter a plate,
+service type (garage, wash, tires, fuel device, other), place (free text) and
+optional note. **רישום הגעה** creates the event. For a vehicle left in service,
+record handover, pickup, then departure separately. For a visit without a
+handover, record departure directly. The administrator sees the separate
+**אירועי שירות** section in `/shifts`, alongside normal shift history.
+
+In `serviceEvents/{id}`, the server confirms `driverId`, `plate`, `kind`,
+`place`, `note`, `stage` and `arrivedAt` at creation. A valid transition
+adds exactly one server timestamp (`handedOverAt`, `pickedUpAt` or
+`departedAt`); previously saved fields cannot be changed. No shift link,
+photos, presets, retrospective timestamps, edits or email delivery are part of
+this increment. Admins can view recent events but cannot mutate them. Drivers
+can only access and advance their own events. Neither can delete these records.
+
+If the already-running local emulator hasn't picked up the edited rules, use
+an isolated test instance rather than clearing your current emulator data.
+From the repository root, after `npm ci` in `apps/admin`:
+
+```sh
+bash infra/firebase/test-service-events.sh
+```
+
+The test uses loopback ports 19099 and 18080, a separate demo project and new
+disposable synthetic identities; it does not touch the everyday demo or cloud.

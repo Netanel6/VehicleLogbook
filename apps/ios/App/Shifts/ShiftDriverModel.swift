@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import OSLog
 
 @MainActor
 @Observable
@@ -11,6 +12,7 @@ final class ShiftDriverModel {
     private(set) var active: ActiveShift?
     private(set) var busy = false
     private(set) var message: String?
+    private var localFailure: String?
 
     init(repository: (any ShiftDriverRepository)?) { self.repository = repository }
 
@@ -24,7 +26,12 @@ final class ShiftDriverModel {
     func signIn(email: String, password: String) async {
         guard let repository else { return }
         await run {
-            try await repository.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
+            do {
+                try await repository.signIn(email: email.trimmingCharacters(in: .whitespacesAndNewlines), password: password)
+            } catch {
+                self.recordLocalFailure("Auth", error)
+                throw error
+            }
             try await self.load(repository)
         }
     }
@@ -72,7 +79,11 @@ final class ShiftDriverModel {
             active = shift
             state = .ready
         } catch {
-            if !Task.isCancelled { active = nil; state = .blocked }
+            if !Task.isCancelled {
+                recordLocalFailure("Firestore", error)
+                active = nil
+                state = .blocked
+            }
             throw error
         }
     }
@@ -81,10 +92,28 @@ final class ShiftDriverModel {
         guard !busy else { return }
         busy = true
         message = nil
+        localFailure = nil
         defer { busy = false }
         do { try await operation() }
         catch is CancellationError {}
         catch let error as DriverError { message = error.localizedDescription }
-        catch { message = "הפעולה לא אומתה מול השרת. בדוק את החיבור ורענן לפני ניסיון נוסף." }
+        catch {
+            let fallback = "הפעולה לא אומתה מול השרת. בדוק את החיבור ורענן לפני ניסיון נוסף."
+            message = localFailure.map { fallback + "\n" + $0 } ?? fallback
+        }
+    }
+
+    private func recordLocalFailure(_ stage: String, _ error: any Error) {
+        #if DEBUG
+        guard !Task.isCancelled,
+              ProcessInfo.processInfo.arguments.contains("--firebase-emulator") else { return }
+        let issue = error as NSError
+        let cause = issue.userInfo[NSUnderlyingErrorKey] as? NSError
+        let suffix = cause.map { " (\($0.domain) \($0.code))" } ?? ""
+        let diagnostic = "\(stage): \(issue.domain) \(issue.code)\(suffix)"
+        localFailure = diagnostic
+        Logger(subsystem: "com.netanelamar.vehiclelogbook", category: "LocalDiagnostics")
+            .error("[VehicleLogbook] \(diagnostic, privacy: .public)")
+        #endif
     }
 }

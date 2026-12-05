@@ -36,7 +36,8 @@ with a complete HTTPS endpoint returning an array of {id,title,summary}. Errors 
 silently become demo results. There is no production backend or authentication configured.
 
 The app opens the driver shift flow, with Firebase Auth and Firestore behind a repository.
-It does not fall back to demo data.
+It does not fall back to demo data. From the driver screen, **אירועי שירות**
+opens the independent service-event flow, even without an active shift.
 
 ## Validation status
 Upstream CI is not product validation.

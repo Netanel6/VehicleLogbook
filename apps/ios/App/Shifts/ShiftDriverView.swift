@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ShiftDriverView: View {
     @State var model: ShiftDriverModel
+    let serviceRepository: (any ServiceEventsRepository)?
     @State private var email = ""
     @State private var password = ""
     @State private var plate = ""
@@ -50,6 +51,13 @@ struct ShiftDriverView: View {
                                     await model.start(plate: plate, odometer: km, note: note)
                                     if model.active != nil { resetForm() }
                                 }
+                            }
+                        }
+                    }
+                    if let serviceRepository {
+                        Section {
+                            NavigationLink("אירועי שירות") {
+                                ServiceEventsView(repository: serviceRepository)
                             }
                         }
                     }

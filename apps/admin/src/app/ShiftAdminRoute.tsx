@@ -3,12 +3,19 @@ import { useEffect, useRef, useState } from 'react';
 import { firebaseShiftAdmin } from '@/feature/shifts/data/firebase-admin-client';
 import type { ShiftAdmin } from '@/feature/shifts/domain/Shift';
 import {
+  ServiceEventsPanel,
+  type ServiceEventsState,
+} from '@/feature/shifts/presentation/ServiceEventsPanel';
+import {
   ShiftAdminScreen,
   type ShiftAdminState,
 } from '@/feature/shifts/presentation/ShiftAdminScreen';
 
 export function ShiftAdminRoute() {
   const [state, setState] = useState<ShiftAdminState>({ mode: 'connecting' });
+  const [serviceEvents, setServiceEvents] = useState<ServiceEventsState>({
+    mode: 'loading',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repository = useRef<ShiftAdmin | null>(null);
@@ -17,6 +24,8 @@ export function ShiftAdminRoute() {
     let live = true;
     const scope = actionScope.current;
     let stopShifts: (() => void) | undefined;
+    let stopServices: (() => void) | undefined;
+    let generation = 0;
     const start = () => {
       if (!live) return;
       try {
@@ -24,15 +33,29 @@ export function ShiftAdminRoute() {
         repository.current = service;
         stopSession = service.observeSession((signedIn) => {
           if (!live) return;
+          const activeGeneration = ++generation;
+          const active = () => live && activeGeneration === generation;
           stopShifts?.();
+          stopServices?.();
+          setServiceEvents({ mode: 'loading' });
           setState({ mode: signedIn ? 'loading' : 'signedOut' });
           if (signedIn)
             stopShifts = service.observeShifts(
               (shifts, cached) => {
-                if (live) setState({ mode: 'ready', shifts, cached });
+                if (active()) setState({ mode: 'ready', shifts, cached });
               },
               () => {
-                if (live) setState({ mode: 'denied' });
+                if (active()) setState({ mode: 'denied' });
+              },
+            );
+          if (signedIn)
+            stopServices = service.observeServiceEvents(
+              (events, cached) => {
+                if (active())
+                  setServiceEvents({ mode: 'ready', events, cached });
+              },
+              () => {
+                if (active()) setServiceEvents({ mode: 'unavailable' });
               },
             );
         });
@@ -48,6 +71,7 @@ export function ShiftAdminRoute() {
       scope.busy = false;
       repository.current = null;
       stopShifts?.();
+      stopServices?.();
       stopSession?.();
     };
   }, []);
@@ -72,14 +96,17 @@ export function ShiftAdminRoute() {
     }
   }
   return (
-    <ShiftAdminScreen
-      state={state}
-      busy={busy}
-      error={error}
-      onSignIn={(email, password) =>
-        void perform((service) => service.signIn(email, password))
-      }
-      onSignOut={() => void perform((service) => service.signOut())}
-    />
+    <div lang="he" dir="rtl">
+      <ShiftAdminScreen
+        state={state}
+        busy={busy}
+        error={error}
+        onSignIn={(email, password) =>
+          void perform((service) => service.signIn(email, password))
+        }
+        onSignOut={() => void perform((service) => service.signOut())}
+      />
+      {state.mode === 'ready' && <ServiceEventsPanel state={serviceEvents} />}
+    </div>
   );
 }
