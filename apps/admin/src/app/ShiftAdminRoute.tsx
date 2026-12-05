@@ -53,6 +53,8 @@ export function ShiftAdminRoute() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repository = useRef<ShiftAdmin | null>(null);
+  const [servicePhotos, setServicePhotos] =
+    useState<ShiftAdmin['servicePhotos']>(undefined);
   const actionScope = useRef({ sequence: 0, busy: false });
   useEffect(() => {
     let live = true;
@@ -73,6 +75,7 @@ export function ShiftAdminRoute() {
       try {
         const service = firebaseShiftAdmin();
         repository.current = service;
+        setServicePhotos(service.servicePhotos);
         stopSession = service.observeSession((signedIn) => {
           if (!live) return;
           const activeGeneration = ++generation;
@@ -248,7 +251,12 @@ export function ShiftAdminRoute() {
           state.mode === 'ready' && (
             <OperationsViews
               shifts={<ShiftList shifts={state.shifts} cached={state.cached} />}
-              services={<ServiceEventsPanel state={serviceEvents} />}
+              services={
+                <ServiceEventsPanel
+                  state={serviceEvents}
+                  photos={servicePhotos}
+                />
+              }
               history={
                 <VehicleHistoryPanel
                   state={history}

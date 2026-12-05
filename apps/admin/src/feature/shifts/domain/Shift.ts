@@ -1,8 +1,9 @@
-import type { ServiceEvent } from './ServiceEvent';
+import type { ServiceEvent, ServicePhotoSource } from './ServiceEvent';
 
 export type Shift = Readonly<{
   id: string;
   driverId: string;
+  driverName?: string | undefined;
   plate: string;
   startKm: number;
   endKm: number | null;
@@ -11,7 +12,27 @@ export type Shift = Readonly<{
   openedAt: Date;
   closedAt: Date | null;
 }>;
+export function shiftDistanceKm({
+  startKm,
+  endKm,
+  closedAt,
+}: Pick<Shift, 'startKm' | 'endKm' | 'closedAt'>): number | null {
+  if (
+    !closedAt ||
+    !Number.isFinite(closedAt.getTime()) ||
+    endKm === null ||
+    !Number.isSafeInteger(startKm) ||
+    !Number.isSafeInteger(endKm) ||
+    startKm < 0 ||
+    endKm < startKm ||
+    endKm > 9_999_999
+  )
+    return null;
+  return endKm - startKm;
+}
+
 export interface ShiftAdmin {
+  readonly servicePhotos?: ServicePhotoSource | undefined;
   observeSession(next: (signedIn: boolean) => void): () => void;
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;

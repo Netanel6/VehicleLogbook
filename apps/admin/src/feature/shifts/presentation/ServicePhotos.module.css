@@ -1,0 +1,67 @@
+.preview {
+  min-block-size: 1px;
+}
+.thumbnail {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-inline-size: 100%;
+  min-block-size: 48px;
+  margin-block-start: 0.75rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 0.65rem;
+}
+.thumbnail img {
+  inline-size: 48px;
+  block-size: 37px;
+  object-fit: cover;
+  border-radius: 0.3rem;
+}
+.caption,
+.message {
+  opacity: 0.8;
+  font-size: 0.88rem;
+}
+.gallery {
+  box-sizing: border-box;
+  inline-size: min(760px, calc(100% - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  padding: clamp(0.75rem, 2.5vw, 1.5rem);
+  border-radius: 0.9rem;
+  color: CanvasText;
+  background: Canvas;
+}
+.gallery::backdrop {
+  background: rgb(0 0 0 / 62%);
+}
+.galleryHeader,
+.sides {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.galleryHeader {
+  justify-content: space-between;
+  margin-block-end: 0.75rem;
+}
+.galleryHeader h3 {
+  margin: 0;
+}
+.sides button[aria-pressed='true'] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+  font-weight: 700;
+}
+.photo {
+  margin-block-start: 0.9rem;
+  min-block-size: 4rem;
+}
+.photo img {
+  display: block;
+  margin-inline: auto;
+  inline-size: auto;
+  max-inline-size: 100%;
+  max-block-size: 64dvh;
+  object-fit: contain;
+}

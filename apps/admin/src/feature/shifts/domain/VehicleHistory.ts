@@ -1,5 +1,5 @@
 import type { ServiceEvent, ServiceKind } from './ServiceEvent';
-import type { Shift } from './Shift';
+import { shiftDistanceKm, type Shift } from './Shift';
 
 export function normalizeHistoryPlate(input: string): string | null {
   const normalized = input.replace(/[\s-]/g, '');
@@ -8,7 +8,12 @@ export function normalizeHistoryPlate(input: string): string | null {
 
 type EntryBase = { key: string; at: Date; note: string | null };
 export type VehicleHistoryEntry =
-  | (EntryBase & { type: 'shiftOpened' | 'shiftClosed'; km: number | null })
+  | (EntryBase & { type: 'shiftOpened'; km: number | null })
+  | (EntryBase & {
+      type: 'shiftClosed';
+      km: number | null;
+      distanceKm?: number;
+    })
   | (EntryBase & {
       type: 'arrived' | 'handedOver' | 'pickedUp' | 'departed';
       kind: ServiceKind;
@@ -30,14 +35,17 @@ export function vehicleHistory(
       km: shift.startKm,
       note: shift.startNote,
     });
-    if (shift.closedAt)
+    if (shift.closedAt) {
+      const distanceKm = shiftDistanceKm(shift);
       entries.push({
         key: `shift:${shift.id}:close`,
         type: 'shiftClosed',
         at: shift.closedAt,
         km: shift.endKm,
         note: shift.endNote,
+        ...(distanceKm === null ? {} : { distanceKm }),
       });
+    }
   }
   for (const event of events) {
     if (event.plate !== plate) continue;

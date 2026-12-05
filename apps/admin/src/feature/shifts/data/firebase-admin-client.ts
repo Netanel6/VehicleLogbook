@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import type { Shift, ShiftAdmin } from '../domain/Shift';
 import type { ServiceEvent } from '../domain/ServiceEvent';
+import { firebaseServicePhotos } from './firebase-service-photos';
 import { decodeServiceEvent } from './service-event-decoder';
 
 export function decodeShift(id: string, value: Record<string, unknown>): Shift {
@@ -256,7 +257,157 @@ export function firebaseShiftAdmin(): ShiftAdmin {
       .catch(fail);
     return stop;
   }
+  function observeShifts(
+    next: (shifts: readonly Shift[], cached: boolean) => void,
+    failed: () => void,
+  ) {
+    const user = auth.currentUser;
+    if (!user) {
+      failed();
+      return () => {};
+    }
+    let live = true;
+    const stops: (() => void)[] = [];
+    let open: { rows: Shift[]; cached: boolean } | undefined;
+    let closed: { rows: Shift[]; cached: boolean } | undefined;
+    const profiles = new Map<
+      string,
+      { name: string | undefined; stop: () => void }
+    >();
+    const active = () => live && auth.currentUser === user;
+    function stopAll() {
+      live = false;
+      stops.splice(0).forEach((stop) => stop());
+      profiles.forEach(({ stop }) => stop());
+      profiles.clear();
+    }
+    function fail() {
+      if (!active()) return;
+      stopAll();
+      failed();
+    }
+    function syncProfiles(rows: readonly Shift[]) {
+      const ids = new Set(
+        rows
+          .map(({ driverId }) => driverId)
+          .filter((uid) => uid && !uid.includes('/')),
+      );
+      for (const [uid, profile] of profiles) {
+        if (ids.has(uid)) continue;
+        profile.stop();
+        profiles.delete(uid);
+      }
+      for (const uid of ids) {
+        if (profiles.has(uid)) continue;
+        const profile: { name: string | undefined; stop: () => void } = {
+          name: undefined,
+          stop: () => {},
+        };
+        profiles.set(uid, profile);
+        profile.stop = onSnapshot(
+          doc(db, 'driverProfiles', uid),
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            if (
+              !active() ||
+              profiles.get(uid) !== profile ||
+              snapshot.metadata.fromCache
+            )
+              return;
+            const value: unknown = snapshot.data()?.displayName;
+            const name = typeof value === 'string' ? value.trim() : '';
+            const valid =
+              name.length > 0 && name.length <= 100 ? name : undefined;
+            if (profile.name === valid) return;
+            profile.name = valid;
+            emit();
+          },
+          () => {
+            if (!active() || profiles.get(uid) !== profile || !profile.name)
+              return;
+            profile.name = undefined;
+            emit();
+          },
+        );
+      }
+    }
+    function emit() {
+      if (!active() || !open || !closed) return;
+      const cached = open.cached || closed.cached;
+      // A cached open snapshot can briefly overlap a server-verified closed row.
+      const unique = new Map(
+        [...open.rows, ...closed.rows].map((row) => [row.id, row]),
+      );
+      const rows = [...unique.values()];
+      if (!cached) syncProfiles(rows);
+      // A missing or unavailable profile must not block displaying a shift.
+      next(
+        rows.map((row) => {
+          const driverName = profiles.get(row.driverId)?.name;
+          return driverName ? { ...row, driverName } : row;
+        }),
+        cached,
+      );
+    }
+    void getDocFromServer(doc(db, 'members', user.uid))
+      .then((member) => {
+        if (!active()) return;
+        if (member.data()?.role !== 'admin') return fail();
+        const shifts = collection(db, 'shifts');
+        stops.push(
+          onSnapshot(
+            query(shifts, where('status', '==', 'open')),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              if (!active()) return;
+              try {
+                open = {
+                  rows: snapshot.docs.map((item) =>
+                    decodeShift(item.id, item.data()),
+                  ),
+                  cached: snapshot.metadata.fromCache,
+                };
+                emit();
+              } catch {
+                fail();
+              }
+            },
+            fail,
+          ),
+        );
+        // Only closed shifts carry closedAt; ordering needs no composite index.
+        stops.push(
+          onSnapshot(
+            query(shifts, orderBy('closedAt', 'desc'), limit(100)),
+            { includeMetadataChanges: true },
+            (snapshot) => {
+              if (!active()) return;
+              try {
+                closed = {
+                  rows: snapshot.docs
+                    .map((item) => decodeShift(item.id, item.data()))
+                    .filter((row) => row.closedAt !== null),
+                  cached: snapshot.metadata.fromCache,
+                };
+                emit();
+              } catch {
+                fail();
+              }
+            },
+            fail,
+          ),
+        );
+      })
+      .catch(fail);
+    return stopAll;
+  }
+  const storageBucket = emulator
+    ? 'demo-vehiclelogbook.appspot.com'
+    : process.env.NEXT_PUBLIC_VEHICLE_FIREBASE_STORAGE_BUCKET;
   instance = {
+    servicePhotos: storageBucket
+      ? firebaseServicePhotos(app, auth, storageBucket, emulator)
+      : undefined,
     observeSession(next) {
       return onAuthStateChanged(auth, (user) => next(Boolean(user)));
     },
@@ -267,9 +418,7 @@ export function firebaseShiftAdmin(): ShiftAdmin {
       await signOut(auth);
     },
     observeVehicleHistory,
-    observeShifts(next, failed) {
-      return observeLatest('shifts', 'openedAt', decodeShift, next, failed);
-    },
+    observeShifts,
     observeServiceEvents(next, failed) {
       return observeLatest(
         'serviceEvents',
