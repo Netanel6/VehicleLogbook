@@ -29,6 +29,11 @@ final class ShiftDriverModel {
         await run { try await self.load(repository) }
     }
 
+    func loadShiftHistory() async throws -> [DriverShiftHistoryEntry] {
+        guard let repository, state == .ready else { throw DriverError.authorization }
+        return try await repository.shiftHistory()
+    }
+
     func signIn(email: String, password: String) async {
         guard let repository else { return }
         await run {

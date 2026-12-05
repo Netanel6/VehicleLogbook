@@ -2,13 +2,20 @@
 import { useEffect, useRef, useState } from 'react';
 import { firebaseShiftAdmin } from '@/feature/shifts/data/firebase-admin-client';
 import type { ShiftAdmin } from '@/feature/shifts/domain/Shift';
+import { vehicleHistory } from '@/feature/shifts/domain/VehicleHistory';
+import {
+  VehicleHistoryPanel,
+  type VehicleHistoryState,
+} from '@/feature/shifts/presentation/VehicleHistoryPanel';
 import styles from '@/feature/shifts/presentation/Operations.module.css';
+import { OperationsViews } from '@/feature/shifts/presentation/OperationsViews';
 import {
   ServiceEventsPanel,
   type ServiceEventsState,
 } from '@/feature/shifts/presentation/ServiceEventsPanel';
 import {
   ShiftAdminScreen,
+  ShiftList,
   type ShiftAdminState,
 } from '@/feature/shifts/presentation/ShiftAdminScreen';
 
@@ -17,6 +24,10 @@ export function ShiftAdminRoute() {
   const [serviceEvents, setServiceEvents] = useState<ServiceEventsState>({
     mode: 'loading',
   });
+  const [history, setHistory] = useState<VehicleHistoryState>({ mode: 'idle' });
+  const historyScope = useRef<{ generation: number; unsubscribe?: () => void }>(
+    { generation: 0 },
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const repository = useRef<ShiftAdmin | null>(null);
@@ -24,6 +35,12 @@ export function ShiftAdminRoute() {
   useEffect(() => {
     let live = true;
     const scope = actionScope.current;
+    const currentHistory = historyScope.current;
+    function stopHistory() {
+      currentHistory.generation++;
+      currentHistory.unsubscribe?.();
+      delete currentHistory.unsubscribe;
+    }
     let stopShifts: (() => void) | undefined;
     let stopServices: (() => void) | undefined;
     let generation = 0;
@@ -38,6 +55,8 @@ export function ShiftAdminRoute() {
           const active = () => live && activeGeneration === generation;
           stopShifts?.();
           stopServices?.();
+          stopHistory();
+          setHistory({ mode: 'idle' });
           setServiceEvents({ mode: 'loading' });
           setState({ mode: signedIn ? 'loading' : 'signedOut' });
           if (signedIn)
@@ -74,6 +93,7 @@ export function ShiftAdminRoute() {
       stopShifts?.();
       stopServices?.();
       stopSession?.();
+      stopHistory();
     };
   }, []);
   async function perform(action: (service: ShiftAdmin) => Promise<void>) {
@@ -96,18 +116,63 @@ export function ShiftAdminRoute() {
       }
     }
   }
+  function clearHistory() {
+    const scope = historyScope.current;
+    scope.generation++;
+    scope.unsubscribe?.();
+    delete scope.unsubscribe;
+    setHistory({ mode: 'idle' });
+  }
+  function searchHistory(plate: string) {
+    const service = repository.current;
+    if (!service || state.mode !== 'ready') return;
+    const scope = historyScope.current;
+    const generation = ++scope.generation;
+    scope.unsubscribe?.();
+    setHistory({ mode: 'loading', plate });
+    scope.unsubscribe = service.observeVehicleHistory(
+      plate,
+      (shifts, events, cached) => {
+        if (scope.generation === generation)
+          setHistory({
+            mode: 'ready',
+            plate,
+            cached,
+            entries: vehicleHistory(plate, shifts, events),
+          });
+      },
+      () => {
+        if (scope.generation === generation)
+          setHistory({ mode: 'unavailable', plate });
+      },
+    );
+  }
   return (
     <div lang="he" dir="rtl" className={styles.dashboard}>
       <ShiftAdminScreen
         state={state}
         busy={busy}
         error={error}
+        workspace={
+          state.mode === 'ready' && (
+            <OperationsViews
+              shifts={<ShiftList shifts={state.shifts} cached={state.cached} />}
+              services={<ServiceEventsPanel state={serviceEvents} />}
+              history={
+                <VehicleHistoryPanel
+                  state={history}
+                  onSearch={searchHistory}
+                  onClear={clearHistory}
+                />
+              }
+            />
+          )
+        }
         onSignIn={(email, password) =>
           void perform((service) => service.signIn(email, password))
         }
         onSignOut={() => void perform((service) => service.signOut())}
       />
-      {state.mode === 'ready' && <ServiceEventsPanel state={serviceEvents} />}
     </div>
   );
 }

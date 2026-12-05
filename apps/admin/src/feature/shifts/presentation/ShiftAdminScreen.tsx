@@ -1,7 +1,12 @@
-import type { FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Shift } from '../domain/Shift';
 import styles from './Operations.module.css';
 import { OperationsTime } from './OperationsTime';
+import {
+  RecentFilters,
+  matchesRecent,
+  type RecentStatus,
+} from './RecentFilters';
 
 export type ShiftAdminState =
   | { mode: 'connecting' | 'unconfigured' | 'signedOut' | 'loading' | 'denied' }
@@ -13,12 +18,14 @@ export function ShiftAdminScreen({
   error,
   onSignIn,
   onSignOut,
+  workspace,
 }: {
   state: ShiftAdminState;
   busy: boolean;
   error: string | null;
   onSignIn: (email: string, password: string) => void;
   onSignOut: () => void;
+  workspace?: ReactNode;
 }) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -114,44 +121,50 @@ export function ShiftAdminScreen({
           לא ניתן לטעון משמרות. בדוק הרשאת מנהל וחיבור לרשת.
         </p>
       )}
-      {state.mode === 'ready' && (
-        <ShiftList shifts={state.shifts} cached={state.cached} />
-      )}
+      {state.mode === 'ready' && workspace}
     </section>
   );
 }
 
-function ShiftList({
+export function ShiftList({
   shifts,
   cached,
 }: {
   shifts: readonly Shift[];
   cached: boolean;
 }) {
-  const active = shifts.filter((shift) => !shift.closedAt).length;
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<RecentStatus>('all');
+  const shown = shifts.filter((shift) =>
+    matchesRecent(query, status, shift.plate, !shift.closedAt),
+  );
   return (
-    <>
+    <section className={styles.section} aria-labelledby="recent-shifts-title">
+      <h2 id="recent-shifts-title">משמרות אחרונות</h2>
       {cached && (
         <p className={styles.notice} role="status">
           מוצגים נתונים מקומיים; ממתין לעדכון מהשרת.
         </p>
       )}
-      <ul className={styles.summary} aria-label="סיכום המשמרות המוצגות">
-        <li>
-          <strong>{active}</strong>משמרות פתוחות
-        </li>
-        <li>
-          <strong>{shifts.length - active}</strong>משמרות סגורות
-        </li>
-      </ul>
-      <a className={styles.jump} href="#service-events-title">
-        מעבר לאירועי שירות
-      </a>
-      {!shifts.length ? (
-        <p className={styles.empty}>אין משמרות להצגה.</p>
+      <RecentFilters
+        id="shift-filters"
+        query={query}
+        status={status}
+        queryLabel="סינון לפי לוחית"
+        activeLabel="פתוחות"
+        doneLabel="סגורות"
+        shown={shown.length}
+        total={shifts.length}
+        setQuery={setQuery}
+        setStatus={setStatus}
+      />
+      {!shown.length ? (
+        <p className={styles.empty}>
+          {shifts.length ? 'אין משמרות שמתאימות לסינון.' : 'אין משמרות להצגה.'}
+        </p>
       ) : (
         <ul className={styles.rows} aria-label="משמרות">
-          {shifts.map((shift) => (
+          {shown.map((shift) => (
             <li className={styles.row} key={shift.id}>
               <div className={styles.rowHeading}>
                 <h2>
@@ -193,6 +206,6 @@ function ShiftList({
           ))}
         </ul>
       )}
-    </>
+    </section>
   );
 }

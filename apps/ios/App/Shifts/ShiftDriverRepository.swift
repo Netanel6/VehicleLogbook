@@ -10,6 +10,15 @@ struct ActiveShift {
     let openedAt: Date?
 }
 
+struct DriverShiftHistoryEntry: Identifiable {
+    let id: String
+    let plate: String
+    let startKm: Int
+    let endKm: Int?
+    let openedAt: Date
+    let closedAt: Date?
+}
+
 enum DriverError: LocalizedError {
     case configuration, authorization, invalidShift, alreadyOpen, alreadyClosed
 
@@ -30,6 +39,7 @@ protocol ShiftDriverRepository {
     func signOut() throws
     func hasSession() -> Bool
     func activeShift() async throws -> ActiveShift?
+    func shiftHistory() async throws -> [DriverShiftHistoryEntry]
     func open(plate: String, km: Int, note: String) async throws -> ActiveShift
     func close(_ shift: ActiveShift, km: Int, note: String) async throws
 }
@@ -96,6 +106,37 @@ final class FirebaseShiftDriver: ShiftDriverRepository {
               data["status"] as? String == "open", let plate = data["plate"] as? String,
               let startKm = data["startKm"] as? Int else { throw DriverError.invalidShift }
         return ActiveShift(id: id, plate: plate, startKm: startKm, openedAt: (data["openedAt"] as? Timestamp)?.dateValue())
+    }
+
+    func shiftHistory() async throws -> [DriverShiftHistoryEntry] {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        let uid = user.uid
+        // The existing rules authorize a driver only when every matching row
+        // has that driver's UID. This equality also uses a single-field index.
+        let result = try await db.collection("shifts")
+            .whereField("driverId", isEqualTo: uid).getDocuments(source: .server)
+        try Task.checkCancellation()
+        guard auth.currentUser === user else { throw CancellationError() }
+        return try result.documents.map { document in
+            let row = document.data()
+            guard row["driverId"] as? String == uid,
+                  let plate = row["plate"] as? String,
+                  let startKm = row["startKm"] as? Int,
+                  let openedAt = row["openedAt"] as? Timestamp,
+                  let status = row["status"] as? String else { throw DriverError.invalidShift }
+            let endKm = row["endKm"] as? Int
+            let closedAt = (row["closedAt"] as? Timestamp)?.dateValue()
+            guard (status == "open" && endKm == nil && closedAt == nil)
+                    || (status == "closed" && endKm != nil && closedAt != nil) else {
+                throw DriverError.invalidShift
+            }
+            return DriverShiftHistoryEntry(
+                id: document.documentID, plate: plate, startKm: startKm,
+                endKm: endKm, openedAt: openedAt.dateValue(), closedAt: closedAt
+            )
+        }.sorted { lhs, rhs in
+            lhs.openedAt == rhs.openedAt ? lhs.id < rhs.id : lhs.openedAt > rhs.openedAt
+        }
     }
 
     func open(plate: String, km: Int, note: String) async throws -> ActiveShift {

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type {
   ServiceEvent,
   ServiceKind,
@@ -5,6 +6,11 @@ import type {
 } from '../domain/ServiceEvent';
 import styles from './Operations.module.css';
 import { OperationsTime } from './OperationsTime';
+import {
+  RecentFilters,
+  matchesRecent,
+  type RecentStatus,
+} from './RecentFilters';
 
 export type ServiceEventsState =
   | { mode: 'loading' | 'unavailable' }
@@ -24,6 +30,20 @@ const stages: Record<ServiceStage, string> = {
   departed: 'יציאת הרכב',
 };
 export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState<RecentStatus>('all');
+  const shown =
+    state.mode === 'ready'
+      ? state.events.filter((event) =>
+          matchesRecent(
+            query,
+            status,
+            event.plate,
+            event.stage !== 'departed',
+            kinds[event.kind] + ' ' + event.place,
+          ),
+        )
+      : [];
   return (
     <section className={styles.section} aria-labelledby="service-events-title">
       <header>
@@ -49,11 +69,27 @@ export function ServiceEventsPanel({ state }: { state: ServiceEventsState }) {
               אירועי השירות מוצגים מהמטמון; ממתין לשרת.
             </p>
           )}
-          {state.events.length === 0 ? (
-            <p className={styles.empty}>אין אירועי שירות להצגה.</p>
+          <RecentFilters
+            id="service-filters"
+            query={query}
+            status={status}
+            queryLabel="סינון לפי לוחית או מקום"
+            activeLabel="בתהליך"
+            doneLabel="הושלמו"
+            shown={shown.length}
+            total={state.events.length}
+            setQuery={setQuery}
+            setStatus={setStatus}
+          />
+          {shown.length === 0 ? (
+            <p className={styles.empty}>
+              {state.events.length
+                ? 'אין אירועי שירות שמתאימים לסינון.'
+                : 'אין אירועי שירות להצגה.'}
+            </p>
           ) : (
             <ul className={styles.rows} aria-label="אירועי שירות">
-              {state.events.map((event) => {
+              {shown.map((event) => {
                 const timeline = [
                   ['הגעה', event.arrivedAt],
                   ['מסירת הרכב', event.handedOverAt],
