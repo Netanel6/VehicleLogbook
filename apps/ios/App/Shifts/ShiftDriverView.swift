@@ -83,38 +83,60 @@ struct ShiftDriverView: View {
 
     private var shiftOverview: some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                if let shift = model.active {
-                    Label {
-                        Text("משמרת פעילה")
-                    } icon: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
-                    .font(.headline)
-                    .accessibilityIdentifier("driver-active-shift")
-                    Text(shift.plate).font(.largeTitle.weight(.semibold).monospacedDigit())
-                        .accessibilityLabel("לוחית רישוי \(shift.plate)")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("ק״מ בפתיחה: \(shift.startKm.formatted())")
-                        if let openedAt = shift.openedAt {
-                            Text("נפתחה: \(openedAt.formatted(.dateTime.day().month().hour().minute()))")
-                                .accessibilityIdentifier("driver-shift-opened-at")
-                        } else {
-                            Text("שעת הפתיחה עדיין לא זמינה")
+            if let shift = model.active {
+                NavigationLink {
+                    shiftHistoryScreen
+                } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label {
+                            Text("משמרת פעילה")
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                         }
+                        .font(.headline)
+                        .accessibilityIdentifier("driver-active-shift")
+                        Text(shift.plate).font(.largeTitle.weight(.semibold).monospacedDigit())
+                            .accessibilityLabel("לוחית רישוי \(shift.plate)")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("ק״מ בפתיחה: \(shift.startKm.formatted())")
+                            if let openedAt = shift.openedAt {
+                                Text("נפתחה: \(openedAt.formatted(.dateTime.day().month().hour().minute()))")
+                                    .accessibilityIdentifier("driver-shift-opened-at")
+                            } else {
+                                Text("שעת הפתיחה עדיין לא זמינה")
+                            }
+                        }
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        Text("להיסטוריית המשמרות")
+                            .font(.footnote).foregroundStyle(.secondary)
                     }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                } else {
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+                }
+                .accessibilityIdentifier("driver-active-history")
+            } else {
+                VStack(alignment: .leading, spacing: 10) {
                     Label("אין משמרת פתוחה", systemImage: "clock")
                         .font(.headline).foregroundStyle(Color.accentColor)
                         .accessibilityIdentifier("driver-no-active-shift")
                     Text("הזן לוחית וקריאת מד אוץ כדי לפתוח משמרת.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 6)
+                NavigationLink {
+                    shiftHistoryScreen
+                } label: {
+                    Label("היסטוריית משמרות", systemImage: "clock.arrow.circlepath")
+                        .font(.subheadline)
+                }
+                .accessibilityIdentifier("driver-idle-history")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
         }
+    }
+
+    private var shiftHistoryScreen: some View {
+        DriverShiftHistoryView(load: model.loadShiftHistory)
     }
 
     private var shiftForm: some View {
@@ -177,6 +199,69 @@ struct ShiftDriverView: View {
         plate = ""
         km = ""
         note = ""
+    }
+}
+
+private struct DriverShiftHistoryView: View {
+    let load: @MainActor () async throws -> [DriverShiftHistoryEntry]
+    @State private var phase: Phase = .loading
+    @State private var rows: [DriverShiftHistoryEntry] = []
+    @State private var loading = false
+
+    private enum Phase { case loading, ready, failed }
+
+    var body: some View {
+        List {
+            switch phase {
+            case .loading:
+                ProgressView("טוען את המשמרות מהשרת…")
+            case .ready:
+                if rows.isEmpty {
+                    ContentUnavailableView("אין משמרות להצגה", systemImage: "clock.arrow.circlepath",
+                                           description: Text("המשמרות שלך יופיעו כאן אחרי הפתיחה הראשונה."))
+                } else {
+                    ForEach(rows) { row in
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("רכב \(row.plate)").font(.headline)
+                            Text(row.closedAt == nil ? "משמרת פעילה" : "משמרת סגורה")
+                                .font(.subheadline.weight(.medium))
+                            Text("פתיחה: \(row.openedAt.formatted(.dateTime.day().month().year().hour().minute())) · \(row.startKm.formatted()) ק״מ")
+                            if let closedAt = row.closedAt, let endKm = row.endKm {
+                                Text("סגירה: \(closedAt.formatted(.dateTime.day().month().year().hour().minute())) · \(endKm.formatted()) ק״מ")
+                            }
+                        }
+                        .font(.subheadline)
+                        .padding(.vertical, 4)
+                    }
+                }
+            case .failed:
+                VehicleNoticeRow(notice: .init(message: "לא ניתן לטעון את המשמרות. בדוק את החיבור ונסה שוב.",
+                                               style: .error))
+                Button("רענון מהשרת") { Task { await refresh() } }
+            }
+        }
+        .navigationTitle("היסטוריית המשמרות שלי")
+        .refreshable { await refresh() }
+        .task { await refresh() }
+    }
+
+    private func refresh() async {
+        guard !loading else { return }
+        loading = true
+        phase = .loading
+        defer { loading = false }
+        do {
+            let updated = try await load()
+            try Task.checkCancellation()
+            rows = updated
+            phase = .ready
+        } catch is CancellationError {
+            // A dismissed screen or stale auth session must not display a result.
+        } catch {
+            guard !Task.isCancelled else { return }
+            rows = []
+            phase = .failed
+        }
     }
 }
 

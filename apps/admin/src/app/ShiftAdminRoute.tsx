@@ -8,12 +8,14 @@ import {
   type VehicleHistoryState,
 } from '@/feature/shifts/presentation/VehicleHistoryPanel';
 import styles from '@/feature/shifts/presentation/Operations.module.css';
+import { OperationsViews } from '@/feature/shifts/presentation/OperationsViews';
 import {
   ServiceEventsPanel,
   type ServiceEventsState,
 } from '@/feature/shifts/presentation/ServiceEventsPanel';
 import {
   ShiftAdminScreen,
+  ShiftList,
   type ShiftAdminState,
 } from '@/feature/shifts/presentation/ShiftAdminScreen';
 
@@ -151,19 +153,26 @@ export function ShiftAdminRoute() {
         state={state}
         busy={busy}
         error={error}
-        history={
-          <VehicleHistoryPanel
-            state={history}
-            onSearch={searchHistory}
-            onClear={clearHistory}
-          />
+        workspace={
+          state.mode === 'ready' && (
+            <OperationsViews
+              shifts={<ShiftList shifts={state.shifts} cached={state.cached} />}
+              services={<ServiceEventsPanel state={serviceEvents} />}
+              history={
+                <VehicleHistoryPanel
+                  state={history}
+                  onSearch={searchHistory}
+                  onClear={clearHistory}
+                />
+              }
+            />
+          )
         }
         onSignIn={(email, password) =>
           void perform((service) => service.signIn(email, password))
         }
         onSignOut={() => void perform((service) => service.signOut())}
       />
-      {state.mode === 'ready' && <ServiceEventsPanel state={serviceEvents} />}
     </div>
   );
 }
