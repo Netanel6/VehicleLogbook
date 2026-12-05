@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Image from 'next/image';
 import Link from 'next/link';
 import { product } from '@/core/config/product';
 import './globals.css';
@@ -21,9 +22,14 @@ export default function RootLayout({
             className="brand"
             aria-label={`${product.name} — home`}
           >
-            <span aria-hidden="true" className="brandMark">
-              o.
-            </span>
+            <Image
+              src="/icon.svg"
+              alt=""
+              width={36}
+              height={36}
+              className="brandMark"
+              unoptimized
+            />
             {product.name}
             <span className="brandPeriod">.</span>
           </Link>

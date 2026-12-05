@@ -48,15 +48,8 @@ main,
   text-decoration: none;
 }
 .brandMark {
-  display: inline-grid;
-  place-items: center;
+  flex: none;
   margin-inline-end: 13px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  color: var(--background);
-  background: var(--text);
-  font-size: 1.25rem;
 }
 .brandPeriod {
   color: var(--accent);
