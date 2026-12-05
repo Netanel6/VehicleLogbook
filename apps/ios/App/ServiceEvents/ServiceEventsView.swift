@@ -1,7 +1,11 @@
+import CoreTransferable
+import StarterCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ServiceEventsView: View {
     let repository: any ServiceEventsRepository
+    @Environment(\.dismiss) private var dismiss
     @State private var events: [ServiceEvent] = []
     @State private var kind = ServiceKind.garage
     @State private var plate = ""
@@ -10,47 +14,116 @@ struct ServiceEventsView: View {
     @State private var activity: Activity?
     @State private var notice: VehicleNotice?
     @State private var needsRefresh = true
+    @State private var draftPhotos: [ServicePhotoSide: Data] = [:]
+    @State private var readingPhoto = false
+    @State private var pendingPhotos: PendingPhotoUpload?
+    @State private var discardPhotos: PhotoDiscard?
+    @State private var photoVersions: [String: Int] = [:]
 
-    private enum Activity: Equatable {
-        case loading, arrival, stage(String)
+    private struct PendingPhotoUpload {
+        let eventID: String
+        var remaining: [ServicePhotoSide: Data]
     }
 
+    private enum PhotoDiscard: Equatable { case remain, leave }
+
+    private enum Activity: Equatable {
+        case loading, arrival, photos, stage(String)
+    }
+
+    private var isSavingArrival: Bool { activity == .arrival || activity == .photos }
+
     private var activeEvents: [ServiceEvent] { events.filter { $0.stage != .departed } }
-    private var completedEvents: [ServiceEvent] { events.filter { $0.stage == .departed } }
+    private var completedEvents: [ServiceEvent] { ServiceEvent.completedHistory(in: events) }
 
     var body: some View {
         Form {
             if activity == .loading || notice != nil || needsRefresh {
                 feedbackSection
             }
-            arrivalForm
+            if let pendingPhotos {
+                pendingPhotoSection(pendingPhotos)
+            } else {
+                arrivalForm
+            }
             if !activeEvents.isEmpty {
                 Section("אירועים בטיפול") {
                     ForEach(activeEvents) { event in eventCard(event) }
                 }
             }
-            if !completedEvents.isEmpty {
-                Section("היסטוריית שירות") {
-                    ForEach(completedEvents) { event in eventCard(event) }
-                }
-            }
-            if events.isEmpty && !needsRefresh && activity == nil {
-                Section("אירועי שירות אחרונים") {
-                    Text("אין עדיין אירועי שירות להצגה.").foregroundStyle(.secondary)
-                }
-            }
+            historySection
         }
         .navigationTitle("אירועי שירות")
-        .refreshable { await reload() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { Task { await reload() } } label: {
-                    Label("רענון מהשרת", systemImage: "arrow.clockwise")
+        .navigationBarBackButtonHidden(isSavingArrival || pendingPhotos != nil)
+        .confirmationDialog("לוותר על התמונות שלא נשמרו?", isPresented: Binding(
+            get: { discardPhotos != nil },
+            set: { if !$0 { discardPhotos = nil } }
+        ), titleVisibility: .visible) {
+            if let mode = discardPhotos {
+                Button("ויתור על התמונות", role: .destructive) {
+                    pendingPhotos = nil
+                    discardPhotos = nil
+                    notice = .init(message: "האירוע נשמר. התמונות שלא הועלו הוסרו מהטיוטה.", style: .warning)
+                    if mode == .leave { dismiss() }
                 }
-                .disabled(activity != nil)
+            }
+            Button("ביטול", role: .cancel) {}
+        } message: {
+            Text("האירוע עצמו כבר נשמר. הפעולה מבטלת רק את התמונות שעדיין לא אושרו בשרת.")
+        }
+        .toolbar {
+            if pendingPhotos != nil && !isSavingArrival {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { discardPhotos = .leave } label: {
+                        Label("חזרה", systemImage: "chevron.backward")
+                    }
+                }
+            }
+            if needsRefresh && notice != nil && activity == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    VehicleRefreshButton { await reload() }
+                }
             }
         }
-        .task { await reload() }
+        .task { if needsRefresh && notice == nil { await reload() } }
+    }
+
+    private var historySection: some View {
+        let history = completedEvents
+        return Section {
+            if history.isEmpty {
+                if activity == .loading || (needsRefresh && notice == nil) {
+                    ProgressView("טוען היסטוריית טיפולים…")
+                } else if needsRefresh {
+                    Label("לא ניתן לאמת את היסטוריית הטיפולים. אפשר לנסות לרענן.",
+                          systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("טיפולים שהסתיימו יופיעו כאן.")
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                if needsRefresh {
+                    Label("מוצגים טיפולים מהטעינה האחרונה.", systemImage: "clock")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if !needsRefresh && activity == nil {
+                    ShareLink(
+                        item: TreatmentHistoryExport(events: history),
+                        preview: SharePreview("היסטוריית טיפולים", image: Image(systemName: "tablecells"))
+                    ) {
+                        Label("ייצוא היסטוריית טיפולים ל־Excel", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("driver-treatment-history-export")
+                }
+                ForEach(history) { event in
+                    ServiceHistoryRow(event: event, repository: repository,
+                                      photoVersion: photoVersions[event.id, default: 0])
+                }
+            }
+        } header: {
+            Text("היסטוריית טיפולים")
+        }
     }
 
     private var feedbackSection: some View {
@@ -60,11 +133,6 @@ struct ServiceEventsView: View {
             }
             if let notice {
                 VehicleNoticeRow(notice: notice).accessibilityIdentifier("service-feedback")
-            }
-            if needsRefresh && notice != nil && activity == nil {
-                Button { Task { await reload() } } label: {
-                    Label("רענון וניסיון מחדש", systemImage: "arrow.clockwise")
-                }
             }
         }
     }
@@ -78,12 +146,14 @@ struct ServiceEventsView: View {
             TextField("מקום השירות", text: $place)
             TextField("הערה (לא חובה)", text: $note, axis: .vertical)
                 .lineLimit(1...4)
+            ServicePhotoCapture(photos: $draftPhotos, requestInProgress: $readingPhoto,
+                                controlsDisabled: activity != nil)
             if activity == .arrival {
                 ProgressView("שומר הגעה ומעדכן את הרשימה…")
             } else {
                 VehiclePrimaryButton(title: "רישום הגעה", icon: "location.circle.fill", action: submitArrival)
                     .accessibilityIdentifier("service-record-arrival")
-                    .disabled(needsRefresh || activity != nil)
+                    .disabled(needsRefresh || activity != nil || readingPhoto)
             }
         } header: {
             Text("אירוע שירות חדש")
@@ -93,9 +163,34 @@ struct ServiceEventsView: View {
         .disabled(activity != nil)
     }
 
+    private func pendingPhotoSection(_ pending: PendingPhotoUpload) -> some View {
+        Section("תמונות לאירוע שנשמר") {
+            if isSavingArrival {
+                ProgressView("מעלה את התמונות לאירוע…")
+            } else {
+                Text("האירוע נשמר. \(pending.remaining.count) תמונות עדיין לא אושרו בשרת.")
+                    .font(.subheadline)
+                Text("אפשר לנסות שוב כל עוד המסך פתוח. ניסיון חוזר לא יוצר אירוע נוסף.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button {
+                    Task { await perform(.photos) { await uploadPendingPhotos() } }
+                } label: {
+                    Label("ניסיון חוזר להעלאת תמונות", systemImage: "arrow.clockwise")
+                }
+                .accessibilityIdentifier("service-photo-retry")
+                .disabled(activity != nil)
+                Button("המשך ללא התמונות שלא נשמרו", role: .destructive) { discardPhotos = .remain }
+                    .disabled(activity != nil)
+            }
+        }
+    }
+
     private func eventCard(_ event: ServiceEvent) -> some View {
         ServiceEventCard(
             event: event,
+            repository: repository,
+            photoVersion: photoVersions[event.id, default: 0],
             saving: activity == .stage(event.id),
             actionsDisabled: needsRefresh || activity != nil,
             onStage: { stage in
@@ -103,7 +198,7 @@ struct ServiceEventsView: View {
                     await perform(.stage(event.id)) {
                         try await repository.updateServiceEvent(event, to: stage)
                         notice = .init(message: "העדכון נשמר.", style: .success)
-                        await reloadAfterWrite()
+                        await reloadAfterWrite(eventID: event.id)
                     }
                 }
             }
@@ -111,6 +206,7 @@ struct ServiceEventsView: View {
     }
 
     private func submitArrival() {
+        guard pendingPhotos == nil, !readingPhoto else { return }
         guard let draft = ServiceDraft(plate: plate, kind: kind, place: place, note: note) else {
             notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מקום עד 120 תווים והערה עד 500 תווים.",
                            style: .warning)
@@ -118,11 +214,38 @@ struct ServiceEventsView: View {
         }
         Task {
             await perform(.arrival) {
-                try await repository.recordArrival(draft)
+                let eventID = try await repository.recordArrival(draft)
                 plate = ""; place = ""; note = ""
                 notice = .init(message: "ההגעה נשמרה.", style: .success)
-                await reloadAfterWrite()
+                if !draftPhotos.isEmpty {
+                    pendingPhotos = PendingPhotoUpload(eventID: eventID, remaining: draftPhotos)
+                    draftPhotos = [:]
+                    await uploadPendingPhotos()
+                }
+                await reloadAfterWrite(eventID: eventID)
             }
+        }
+    }
+
+    private func uploadPendingPhotos() async {
+        guard var pending = pendingPhotos else { return }
+        for side in [ServicePhotoSide.front, .right, .left, .rear] {
+            if Task.isCancelled { break }
+            guard let jpeg = pending.remaining[side] else { continue }
+            do {
+                try await repository.uploadServicePhoto(jpeg, side: side, eventID: pending.eventID)
+                photoVersions[pending.eventID, default: 0] += 1
+                pending.remaining.removeValue(forKey: side)
+                pendingPhotos = pending.remaining.isEmpty ? nil : pending
+            } catch is CancellationError {
+                break
+            } catch {
+                // The same event/side is retried; successful uploads are never resent.
+                // Preserve this photo in memory and continue trying the other sides.
+            }
+        }
+        if pending.remaining.isEmpty {
+            notice = .init(message: "האירוע והתמונות נשמרו.", style: .success)
         }
     }
 
@@ -135,11 +258,15 @@ struct ServiceEventsView: View {
         }
     }
 
-    private func reloadAfterWrite() async {
+    private func reloadAfterWrite(eventID: String) async {
         do {
-            let updated = try await repository.serviceEvents()
+            let updated = try await repository.serviceEvent(id: eventID)
             try Task.checkCancellation()
-            events = updated
+            events.removeAll { $0.id == updated.id }
+            events.append(updated)
+            events.sort { lhs, rhs in
+                lhs.arrivedAt == rhs.arrivedAt ? lhs.id < rhs.id : lhs.arrivedAt > rhs.arrivedAt
+            }
             needsRefresh = false
         } catch {
             needsRefresh = true
@@ -171,14 +298,11 @@ struct ServiceEventsView: View {
 
 private struct ServiceEventCard: View {
     let event: ServiceEvent
+    let repository: any ServiceEventsRepository
+    let photoVersion: Int
     let saving: Bool
     let actionsDisabled: Bool
     let onStage: (ServiceStage) -> Void
-
-    private var milestones: [(stage: ServiceStage, date: Date?)] {
-        [(.arrived, event.arrivedAt), (.handedOver, event.handedOverAt),
-         (.pickedUp, event.pickedUpAt), (.departed, event.departedAt)]
-    }
 
     private func actionTitle(_ stage: ServiceStage) -> String {
         switch stage {
@@ -200,36 +324,23 @@ private struct ServiceEventCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(event.place).font(.headline)
-                Text("\(event.kind.title) · רכב \(event.plate)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Label {
-                    Text(statusTitle)
-                } icon: {
-                    Image(systemName: event.stage == .departed ? "checkmark.circle.fill" : "clock.fill")
-                        .foregroundStyle(event.stage == .departed ? Color.green : Color.accentColor)
-                }
-                .font(.subheadline.weight(.semibold))
-            }
-            if !event.note.isEmpty { Text(event.note).font(.subheadline) }
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(milestones.indices, id: \.self) { index in
-                    let milestone = milestones[index]
-                    if let date = milestone.date {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(milestone.stage.title).font(.subheadline)
-                                Text(date, format: .dateTime.day().month().year().hour().minute())
-                                    .font(.footnote).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
-                        }
-                        .accessibilityElement(children: .combine)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(event.place).font(.headline)
+                    Text("\(event.kind.title) · רכב \(event.plate)")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Label {
+                        Text(statusTitle)
+                    } icon: {
+                        Image(systemName: event.stage == .departed ? "checkmark.circle.fill" : "clock.fill")
+                            .foregroundStyle(event.stage == .departed ? Color.green : Color.accentColor)
                     }
+                    .font(.subheadline.weight(.semibold))
                 }
+                Spacer(minLength: 0)
+                TreatmentPhotoBadge(event: event, repository: repository, version: photoVersion)
             }
+            ServiceEventDetails(event: event)
             if saving {
                 ProgressView("שומר את עדכון האירוע…")
             } else if let next = event.stage.next.first {
@@ -245,5 +356,107 @@ private struct ServiceEventCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 7)
         .accessibilityIdentifier("service-event-" + event.id)
+    }
+}
+
+private struct ServiceHistoryRow: View {
+    let event: ServiceEvent
+    let repository: any ServiceEventsRepository
+    let photoVersion: Int
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            DisclosureGroup {
+            ServiceEventDetails(event: event)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(event.place).font(.headline)
+                Text("\(event.kind.title) · רכב \(event.plate)")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Group {
+                    if let departedAt = event.departedAt {
+                        Text("הסתיים: \(departedAt.formatted(.dateTime.day().month().year().hour().minute()))")
+                    } else {
+                        Text("מועד סיום לא תועד")
+                    }
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 3)
+        }
+            .accessibilityIdentifier("service-history-" + event.id)
+            TreatmentPhotoBadge(event: event, repository: repository, version: photoVersion)
+        }
+    }
+}
+
+private struct ServiceEventDetails: View {
+    let event: ServiceEvent
+
+    private var milestones: [(stage: ServiceStage, date: Date?)] {
+        [(.arrived, event.arrivedAt), (.handedOver, event.handedOverAt),
+         (.pickedUp, event.pickedUpAt), (.departed, event.departedAt)]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !event.note.isEmpty { Text(event.note).font(.subheadline) }
+            ForEach(milestones.indices, id: \.self) { index in
+                let milestone = milestones[index]
+                if let date = milestone.date {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(milestone.stage.title).font(.subheadline)
+                            Text(date, format: .dateTime.day().month().year().hour().minute())
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}
+
+private struct TreatmentHistoryExport: Transferable {
+    typealias Workbook = VehicleHistoryWorkbook
+
+    let rows: [[Workbook.Cell]]
+
+    init(events: [ServiceEvent]) {
+        rows = events.map { event in
+            [
+                .text(event.plate), .text(event.kind.title), .text(event.place),
+                .date(event.arrivedAt), event.handedOverAt.map(Workbook.Cell.date) ?? .blank,
+                event.pickedUpAt.map(Workbook.Cell.date) ?? .blank,
+                event.departedAt.map(Workbook.Cell.date) ?? .blank,
+                event.note.isEmpty ? .blank : .text(event.note),
+            ]
+        }
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: UTType(filenameExtension: "xlsx") ?? .spreadsheet) { item in
+            try Task.checkCancellation()
+            let data = try Workbook.make(
+                sheetName: "טיפולים",
+                title: "היסטוריית טיפולים",
+                summary: "טיפולים שהסתיימו · \(item.rows.count) רשומות · שעון ישראל",
+                columns: [
+                    .init("לוחית רישוי", width: 16), .init("סוג טיפול", width: 18),
+                    .init("מקום הטיפול", width: 30), .init("הגעה", width: 25),
+                    .init("מסירת רכב", width: 25), .init("קבלת רכב", width: 25),
+                    .init("יציאה", width: 25), .init("הערה", width: 48),
+                ],
+                rows: item.rows
+            )
+            try Task.checkCancellation()
+            let url = try Workbook.stageForSharing(data, report: .treatments)
+            return SentTransferredFile(url, allowAccessingOriginalFile: false)
+        }
     }
 }

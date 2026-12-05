@@ -14,6 +14,22 @@ enum ServiceKind: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+enum ServicePhotoSide: String, CaseIterable, Identifiable, Sendable {
+    case front, right, rear, left
+    var id: Self { self }
+    static let maxJPEGBytes = 8 * 1024 * 1024
+    static let displayOrder: [Self] = [.front, .right, .left, .rear]
+
+    var title: String {
+        switch self {
+        case .front: "קדימה"
+        case .right: "ימין"
+        case .rear: "אחורה"
+        case .left: "שמאל"
+        }
+    }
+}
+
 enum ServiceStage: String, Sendable {
     case arrived, handedOver, pickedUp, departed
     var title: String {
@@ -53,6 +69,14 @@ struct ServiceEvent: Identifiable {
     let handedOverAt: Date?
     let pickedUpAt: Date?
     let departedAt: Date?
+
+    var historyDate: Date { departedAt ?? arrivedAt }
+
+    static func completedHistory(in events: [Self]) -> [Self] {
+        events.filter { $0.stage == .departed }.sorted { lhs, rhs in
+            lhs.historyDate == rhs.historyDate ? lhs.id < rhs.id : lhs.historyDate > rhs.historyDate
+        }
+    }
 }
 
 struct ServiceDraft: Sendable {
@@ -77,15 +101,21 @@ struct ServiceDraft: Sendable {
 @MainActor
 protocol ServiceEventsRepository {
     func serviceEvents() async throws -> [ServiceEvent]
-    func recordArrival(_ draft: ServiceDraft) async throws
+    func serviceEvent(id: String) async throws -> ServiceEvent
+    func recordArrival(_ draft: ServiceDraft) async throws -> String
+    func uploadServicePhoto(_ jpeg: Data, side: ServicePhotoSide, eventID: String) async throws
+    func servicePhotoSides(eventID: String) async throws -> [ServicePhotoSide]
+    func downloadServicePhoto(_ side: ServicePhotoSide, eventID: String) async throws -> Data
     func updateServiceEvent(_ event: ServiceEvent, to stage: ServiceStage) async throws
 }
 
 enum ServiceEventError: LocalizedError {
-    case invalidRecord, changed
+    case invalidRecord, changed, invalidPhoto, photoStorageUnavailable
     var errorDescription: String? {
         switch self {
         case .invalidRecord: "לא ניתן לקרוא את אירוע השירות."
+        case .invalidPhoto: "התמונה אינה תקינה או גדולה מ־8 MB."
+        case .photoStorageUnavailable: "שמירת תמונות לא זמינה בחיבור הזה."
         case .changed: "מצב האירוע השתנה מאז שנפתח. רענן לפני ניסיון נוסף."
         }
     }
