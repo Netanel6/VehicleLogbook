@@ -1,42 +1,49 @@
 # VehicleLogbook product context
 
-## Confirmed requirements
-One driver initially, plus an administrator; allow future isolated users.
-iPhone SwiftUI app and React/TypeScript web administration sharing Firebase.
-Driver changes vehicles. Manual plate input and optional OCR; mileage required at shift
-start/end, notes, editable historical times with an audit trail. Photos always optional.
-Service reports may exist without a shift: garage, wash, tires, fuel device installation,
-or other. Configured place or free text. Record arrival/departure separately from handover
-and return. Optional photos, receipts and handover evidence. Navigation available; GPS
-capture optional. No notifications. Search vehicle history by date/time. State only the
-recorded vehicle holder, never infer the actual driver. Manual email sending: select one
-or several reports and recipients from a managed list. No fixed recipient in code.
-Admin manages places, service types, recipients, reports and permissions.
+VehicleLogbook records the use and servicing of vehicles that change hands.
+The initial workflow serves a driver and an administrator. The data model
+isolates each driver's records while giving administrators a cross-vehicle view.
 
-## Current implementation
+## Implemented workflows
 
-Firebase Email/Password sign-in, driver/admin roles, atomic shift opening and closing
-with one active shift per driver, and a real-time admin shifts list. See the
-[Firebase data contract and setup](../infra/firebase/README.md). The inherited catalog
-is a separate starter demonstration. No applications or production data are deployed.
+**Driver.** The iPhone app handles Email/Password sign-in, a display-name profile,
+and shift opening and closing. A driver enters the license plate and odometer
+reading at each shift boundary, with an optional note. Firebase keeps at most
+one open shift per driver. The app shows personal history, exports Excel
+workbooks, and supports configurable local shift reminders.
 
-Service events can be recorded without a shift: the driver records arrival and,
-if applicable, handover, pickup and departure as separate server timestamps.
-The administrator can monitor events alongside shifts. Editable historical event
-times, audit history, service-place presets, OCR and manual email delivery are not yet
-implemented. Optional iOS photos for four sides are supported by the local Storage
-emulator; no cloud bucket or Storage rules were deployed for this change.
+**Service.** A driver can record a visit with or without an open shift. The
+driver enters the plate, service category, and place, then records arrival and,
+when applicable, handover, pickup, and departure. The app can attach optional
+front, right, rear, and left photos. Firebase confirms the event independently of
+the photos.
 
-## Provenance
-WebStarter: f9bfb1ef4327f4c82060c830df278ecd2f37defb.
-iOSStarter: fa086ab50b47f3be24ef51c3d95689ccff231a01.
-Source repositories remain unchanged. Source validation is not product validation.
+**Administration.** The web workspace groups open shifts by plate, filters
+recent closures and service visits, and queries a vehicle's exact plate across
+both record collections. Administrators can review photos with configured
+Storage access and download CSV or Excel timelines. Records show the registered
+holder and the times at which the server recorded actions.
 
-## Validation
+**Shared backend.** Firebase Authentication provides identities. Firestore
+stores role memberships, driver profiles, and activity. Storage holds the
+optional service photos. The [Firebase data contract](../infra/firebase/README.md)
+describes the security rules, local emulator and development configuration.
 
-Web: type checks, lint, formatting, 54 tests, documentation links and production build
-passed. Upgraded Next.js to 16.5.0 and pinned gRPC to a patched compatible release;
-`npm audit --omit=dev` found no vulnerabilities on the tested lockfile.
-Swift package: 3 tests passed. Firebase Emulator Suite verified the opening and
-closing lifecycle, the single active shift, admin queries and blocked unauthorized
-writes. This does not verify a customer's account or a physical iPhone.
+## Planned scope
+
+- License-plate OCR as an alternative to manual entry.
+- Historical corrections with an audit trail.
+- Configurable service places and types, receipt attachments, and manually
+  emailing selected records to recipients from a managed list.
+
+## Repository and validation
+
+VehicleLogbook combines the independently maintained apps in one repository.
+The web app was adopted from WebStarter at `f9bfb1ef4327f4c82060c830df278ecd2f37defb`.
+The iOS app was adopted from iOSStarter at `fa086ab50b47f3be24ef51c3d95689ccff231a01`.
+
+Use the app-local checks in the [iOS README](../apps/ios/README.md) and
+[admin README](../apps/admin/README.md). GitHub Actions definitions are in
+[.github/workflows](../.github/workflows/). The emulator checks in the
+[Firebase setup guide](../infra/firebase/README.md) exercise product workflows
+with disposable test identities.
