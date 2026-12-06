@@ -42,8 +42,11 @@ with a complete HTTPS endpoint returning an array of {id,title,summary}. Errors 
 silently become demo results. There is no production backend or authentication configured.
 
 The app opens the driver shift flow, with Firebase Auth and Firestore behind a repository.
-It does not fall back to demo data. The driver screen shows the active shift and
-its closing form, or the new-shift form if no shift is active, above **אירועי שירות**.
+It does not fall back to demo data. The driver home shows the current shift above
+the service and history shortcuts. Opening or ending a shift expands its local form;
+tapping the active shift itself still opens the history. Service lists and shift
+history use compact cards with details on demand. The history period filter applies
+to the view only; Excel exports all already-loaded shifts.
 After sign-in or session restore, a driver without a saved display name is asked
 to set it once. The driver home greets named users using Israel local time; the
 same name appears beside their shifts in the admin. Profile reads do not rely on

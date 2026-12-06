@@ -14,48 +14,32 @@ struct ShiftDriverView: View {
     @State private var km = ""
     @State private var note = ""
 
+    @State private var editingShift = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         NavigationStack {
-            Form {
+            VehiclePage {
                 switch model.state {
                 case .connecting:
-                    Section { ProgressView("בודק התחברות…") }
+                    VehicleCard { ProgressView("בודק התחברות…") }
                 case .unavailable:
                     ContentUnavailableView("החיבור לא הוגדר", systemImage: "network.slash",
                                            description: Text("יש להגדיר את סביבת Firebase לפני הכניסה."))
                 case .signedOut:
+                    identityHero
                     signInSection
                 case .needsDisplayName:
+                    identityHero
                     displayNameOnboarding
                     sessionActions
                 case .ready:
-                    if let shift = model.active {
-                        activeShiftOverview(shift)
+                    VehicleHero(icon: "car.side.fill") {
+                        greeting
+                        Text("ניהול משמרות ואירועי רכב").font(.subheadline)
                     }
-                    shiftForm
-                    if let serviceRepository {
-                        Section {
-                            NavigationLink {
-                                ServiceEventsView(repository: serviceRepository)
-                            } label: {
-                                Label {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text("אירועי שירות").font(.headline)
-                                        Text("כניסה למוסך, שטיפה ועוד, גם ללא משמרת")
-                                            .font(.subheadline)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                } icon: {
-                                    Image(systemName: "wrench.and.screwdriver").foregroundStyle(Color.accentColor)
-                                }
-                                .padding(.vertical, 4)
-                            }
-                            .accessibilityIdentifier("driver-service-events")
-                        }
-                    }
-                    if model.active == nil {
-                        idleHistorySection
-                    }
+                    shiftDashboard
+                    shortcuts
                     sessionActions
                 case .blocked:
                     ContentUnavailableView("לא ניתן לטעון משמרת", systemImage: "exclamationmark.triangle",
@@ -65,7 +49,7 @@ struct ShiftDriverView: View {
                 }
             }
             .disabled(model.busy)
-            .navigationTitle("יומן רכב")
+            .navigationTitle("ספר רכב")
             .toolbar {
                 if model.canRetryServer && !model.busy {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -88,42 +72,41 @@ struct ShiftDriverView: View {
         .onChange(of: model.active?.openedAt) { _, _ in syncReminder() }
     }
 
+    private var identityHero: some View {
+        VehicleHero(icon: "car.side.fill") {
+            Text("ספר רכב").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text("ניהול משמרות ואירועי רכב").font(.subheadline)
+        }
+    }
+
     private var displayNameOnboarding: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 6) {
-                Label("איך קוראים לך?", systemImage: "person.crop.circle")
-                    .font(.title2.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text("השם יוצג למנהל ליד המשמרות שלך. צריך להגדיר אותו רק פעם אחת.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VehicleCard {
+            VehicleHeading(title: "איך קוראים לך?")
+            Text("השם יוצג למנהל ליד המשמרות שלך. צריך להגדיר אותו רק פעם אחת.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            VehicleField(title: "שם להצגה") {
+                TextField("שם להצגה", text: $displayNameDraft)
+                    .textContentType(.name)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .accessibilityIdentifier("driver-display-name")
             }
-            .padding(.vertical, 6)
-            TextField("שם להצגה", text: $displayNameDraft)
-                .textContentType(.name)
-                .textInputAutocapitalization(.words)
-                .autocorrectionDisabled()
-                .accessibilityIdentifier("driver-display-name")
             VehiclePrimaryButton(title: "שמירה והמשך", icon: "checkmark") {
                 Task { await model.saveDisplayName(displayNameDraft) }
             }
             .disabled(DriverDisplayName.normalized(displayNameDraft) == nil)
             .accessibilityIdentifier("driver-save-display-name")
-        } footer: {
             if model.busy { ProgressView("שומר את השם…") }
             if let notice = model.notice { VehicleNoticeRow(notice: notice) }
         }
     }
 
-    @ViewBuilder
     private var greeting: some View {
-        if let name = model.displayName {
-            TimelineView(.periodic(from: .now, by: 60)) { context in
-                Text("\(salutation(at: context.date)), \(name)")
-                    .font(.headline)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("driver-greeting")
-            }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            Text(model.displayName.map { "\(salutation(at: context.date)), \($0)" } ?? "יומן הנהג")
+                .font(.title2.bold())
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("driver-greeting")
         }
     }
 
@@ -138,79 +121,122 @@ struct ShiftDriverView: View {
     }
 
     private var signInSection: some View {
-        Section {
-            TextField("כתובת אימייל", text: $email)
-                .keyboardType(.emailAddress)
-                .textContentType(.username)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .environment(\.layoutDirection, .leftToRight)
-            SecureField("סיסמה", text: $password).textContentType(.password)
+        VehicleCard {
+            VehicleHeading(title: "כניסה לחשבון הנהג")
+            #if DEBUG
+            Text(FirebaseShiftDriver.usesEmulator ? "אמולטור מקומי" : "Firebase Dev")
+                .font(.caption).foregroundStyle(.secondary)
+                .accessibilityIdentifier("driver-sign-in-environment")
+            #endif
+            VehicleField(title: "כתובת אימייל") {
+                TextField("כתובת אימייל", text: $email)
+                    .keyboardType(.emailAddress)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .environment(\.layoutDirection, .leftToRight)
+            }
+            VehicleField(title: "סיסמה") {
+                SecureField("סיסמה", text: $password).textContentType(.password)
+            }
             VehiclePrimaryButton(title: "כניסת נהג", icon: "person.crop.circle.badge.checkmark") {
                 let candidate = password
                 password = ""
                 Task { await model.signIn(email: email, password: candidate) }
             }
             .disabled(email.isEmpty || password.isEmpty)
-        } header: {
-            Text("כניסה לחשבון הנהג")
-            #if DEBUG
-            Text(FirebaseShiftDriver.usesEmulator ? "אמולטור מקומי" : "Firebase Dev")
-                .font(.caption)
-                .accessibilityIdentifier("driver-sign-in-environment")
-            #endif
-        } footer: {
             if model.busy { ProgressView("מתחבר…") }
             if let notice = model.notice { VehicleNoticeRow(notice: notice) }
         }
     }
 
-    private func activeShiftOverview(_ shift: ActiveShift) -> some View {
-        Section {
-            greeting
-            NavigationLink {
-                shiftHistoryScreen
-            } label: {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label {
-                        Text("משמרת פעילה")
-                    } icon: {
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    }
-                    .font(.headline)
-                    .accessibilityIdentifier("driver-active-shift")
-                    Text(shift.plate).font(.largeTitle.weight(.semibold).monospacedDigit())
-                        .accessibilityLabel("לוחית רישוי \(shift.plate)")
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("ק״מ בפתיחה: \(shift.startKm.formatted())")
-                        if let openedAt = shift.openedAt {
-                            Text("נפתחה: \(openedAt.formatted(.dateTime.day().month().hour().minute()))")
-                                .accessibilityIdentifier("driver-shift-opened-at")
-                        } else {
-                            Text("שעת הפתיחה עדיין לא זמינה")
+    private var shiftDashboard: some View {
+        VehicleCard {
+            if let shift = model.active {
+                NavigationLink {
+                    shiftHistoryScreen
+                } label: {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("משמרת פעילה", systemImage: "circle.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.green, .primary)
+                                .accessibilityIdentifier("driver-active-shift")
+                            Spacer()
+                            Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        Text(shift.plate).font(.largeTitle.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .accessibilityLabel("לוחית רישוי \(shift.plate)")
+                        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+                            : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                        layout {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("שעת פתיחה").font(.caption).foregroundStyle(.secondary)
+                                Text(shift.openedAt.map { VehicleTheme.date($0, date: .omitted, time: .shortened) } ?? "לא זמינה")
+                                    .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                    .accessibilityIdentifier("driver-shift-opened-at")
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("ק״מ בפתיחה").font(.caption).foregroundStyle(.secondary)
+                                Text(shift.startKm.formatted()).font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.primary)
+                            }
                         }
                     }
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    Text("להיסטוריית המשמרות")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
+                .buttonStyle(.plain)
+                .accessibilityHint("פותח את היסטוריית המשמרות")
+                .accessibilityIdentifier("driver-active-history")
+            } else {
+                VehicleHeading(title: "אין משמרת פעילה")
+                    .accessibilityIdentifier("driver-no-active-shift")
+                Text("הזן רכב ומד אוץ כדי להתחיל משמרת.")
+                    .font(.subheadline).foregroundStyle(.secondary)
             }
-            .accessibilityIdentifier("driver-active-history")
+            if editingShift {
+                shiftForm
+            } else {
+                VehiclePrimaryButton(title: model.active == nil ? "פתיחת משמרת" : "סיום משמרת",
+                                     icon: model.active == nil ? "play.fill" : "stop.fill",
+                                     outlined: model.active != nil) { editingShift = true }
+                    .accessibilityIdentifier("driver-show-shift-form")
+                    .disabled(model.shiftNeedsRefresh)
+            }
+            if model.busy { ProgressView("מתקשר עם השרת…") }
+            if let notice = model.notice {
+                VehicleNoticeRow(notice: notice).accessibilityIdentifier("shift-message")
+            } else if model.profileUnavailable {
+                Text("שם הנהג לא נטען. אפשר להמשיך לעבוד או לרענן.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
         }
     }
 
-    private var idleHistorySection: some View {
-        Section {
+    private var shortcuts: some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return layout {
+            if let serviceRepository {
+                NavigationLink {
+                    ServiceEventsView(repository: serviceRepository)
+                } label: {
+                    VehicleShortcut(title: "אירועי שירות", icon: "wrench.and.screwdriver")
+                }
+                .accessibilityIdentifier("driver-service-events")
+            }
             NavigationLink {
                 shiftHistoryScreen
             } label: {
-                Label("היסטוריית משמרות", systemImage: "clock.arrow.circlepath")
-                    .font(.subheadline)
+                VehicleShortcut(title: "היסטוריית משמרות", icon: "clock.arrow.circlepath")
             }
-            .accessibilityIdentifier("driver-idle-history")
+            .accessibilityIdentifier(model.active == nil ? "driver-idle-history" : "driver-history-shortcut")
         }
+        .buttonStyle(.plain)
     }
 
     private var shiftHistoryScreen: some View {
@@ -218,23 +244,26 @@ struct ShiftDriverView: View {
     }
 
     private var shiftForm: some View {
-        Section {
-            if model.active == nil {
-                greeting
-                TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
+        let closing = model.active != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            if !closing {
+                VehicleField(title: "מספר לוחית רישוי") {
+                    TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
+                }
             }
-            TextField(model.active == nil ? "ק״מ בפתיחה" : "ק״מ בסיום", text: $km)
-                .keyboardType(.numberPad)
+            let kmTitle = closing ? "ק״מ בסיום" : "ק״מ בפתיחה"
+            VehicleField(title: kmTitle) {
+                TextField(kmTitle, text: $km).keyboardType(.numberPad)
+            }
             if let shift = model.active,
                let distance = VehicleShiftDistance.kilometers(start: shift.startKm, end: Int(km)) {
                 Label("מרחק לפי מד האוץ: \(distance.formatted()) ק״מ", systemImage: "road.lanes")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(.secondary)
                     .accessibilityIdentifier("driver-shift-distance-preview")
             }
-            TextField("הערה (לא חובה)", text: $note, axis: .vertical)
-                .lineLimit(1...4)
-            let closing = model.active != nil
+            VehicleField(title: "הערה (לא חובה)") {
+                TextField("הערה (לא חובה)", text: $note, axis: .vertical).lineLimit(1...4)
+            }
             VehiclePrimaryButton(title: closing ? "סגירת משמרת" : "פתיחת משמרת",
                                  icon: closing ? "stop.fill" : "play.fill") {
                 Task {
@@ -249,27 +278,14 @@ struct ShiftDriverView: View {
             }
             .accessibilityIdentifier("driver-main-action")
             .disabled(model.shiftNeedsRefresh)
-        } header: {
-            if model.active == nil {
-                Text("משמרת חדשה")
-                    .accessibilityIdentifier("driver-no-active-shift")
-            } else {
-                Text("פרטי סגירת משמרת")
-            }
-        } footer: {
-            if model.busy { ProgressView("מתקשר עם השרת…") }
-            if let notice = model.notice {
-                VehicleNoticeRow(notice: notice).accessibilityIdentifier("shift-message")
-            } else if model.profileUnavailable {
-                Text("שם הנהג לא נטען. אפשר להמשיך לעבוד או לרענן.")
-            }
+            Button("סגירת הטופס") { editingShift = false }.font(.subheadline)
         }
     }
 
     @ViewBuilder
     private var feedbackSection: some View {
         if model.busy || model.notice != nil {
-            Section {
+            VehicleCard {
                 if model.busy { ProgressView("מתקשר עם השרת…") }
                 if let notice = model.notice { VehicleNoticeRow(notice: notice) }
             }
@@ -277,19 +293,22 @@ struct ShiftDriverView: View {
     }
 
     private var sessionActions: some View {
-        Section {
+        VehicleCard {
             if model.state == .ready {
                 NavigationLink {
                     ShiftReminderSettingsView(reminders: reminders)
                 } label: {
                     Label("שעות עבודה", systemImage: "bell")
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 }
                 .accessibilityIdentifier("driver-work-hours")
+                Divider()
             }
             Button {
                 Task { await model.signOut(); if model.state == .signedOut { resetForm() } }
             } label: {
                 Label("התנתקות", systemImage: "rectangle.portrait.and.arrow.forward")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             }
         }
     }
@@ -311,6 +330,7 @@ struct ShiftDriverView: View {
     }
 
     private func resetForm() {
+        editingShift = false
         plate = ""
         km = ""
         note = ""
@@ -325,44 +345,65 @@ private struct DriverShiftHistoryView: View {
 
     private enum Phase { case loading, ready, failed }
 
+    private enum Period: String, CaseIterable, Identifiable {
+        case all = "כל התקופות"
+        case month = "החודש"
+        case week = "השבוע"
+        var id: Self { self }
+
+        func includes(_ date: Date, now: Date) -> Bool {
+            guard self != .all else { return true }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(identifier: "Asia/Jerusalem") ?? .current
+            calendar.firstWeekday = 1
+            let component: Calendar.Component = self == .month ? .month : .weekOfYear
+            guard let interval = calendar.dateInterval(of: component, for: now) else { return false }
+            return date >= interval.start && date < interval.end
+        }
+    }
+
+    @State private var period: Period = .all
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var visibleRows: [DriverShiftHistoryEntry] {
+        let now = Date.now
+        return rows.filter { period.includes($0.openedAt, now: now) }
+    }
+
     var body: some View {
-        List {
+        VehiclePage {
+            VehicleHero(icon: "clock.arrow.circlepath") {
+                Text("היסטוריית משמרות").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("שעות, רכבים ומרחקים").font(.subheadline)
+            }
             switch phase {
             case .loading:
-                ProgressView("טוען את המשמרות מהשרת…")
+                VehicleCard { ProgressView("טוען את המשמרות מהשרת…") }
             case .ready:
-                if rows.isEmpty {
-                    ContentUnavailableView("אין משמרות להצגה", systemImage: "clock.arrow.circlepath",
-                                           description: Text("המשמרות שלך יופיעו כאן אחרי הפתיחה הראשונה."))
-                } else {
-                    ShareLink(item: ShiftHistoryExport(rows: rows.map {
-                        .init(plate: $0.plate, openedAt: $0.openedAt, closedAt: $0.closedAt,
-                              startKm: $0.startKm, endKm: $0.endKm)
-                    }), preview: SharePreview("היסטוריית המשמרות שלי")) {
-                        Label("ייצוא לאקסל", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier("driver-shift-history-export")
-                    ForEach(rows) { row in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text("רכב \(row.plate)").font(.headline)
-                            Text(row.closedAt == nil ? "משמרת פעילה" : "משמרת סגורה")
-                                .font(.subheadline.weight(.medium))
-                            Text("פתיחה: \(row.openedAt.formatted(.dateTime.day().month().year().hour().minute())) · \(row.startKm.formatted()) ק״מ")
-                            if let closedAt = row.closedAt, let endKm = row.endKm {
-                                Text("סגירה: \(closedAt.formatted(.dateTime.day().month().year().hour().minute())) · \(endKm.formatted()) ק״מ")
-                                if let distance = VehicleShiftDistance.kilometers(start: row.startKm, end: endKm) {
-                                    Text("מרחק במשמרת: \(distance.formatted()) ק״מ")
-                                        .fontWeight(.semibold)
-                                }
-                            }
+                if !rows.isEmpty {
+                    Menu {
+                        Picker("תקופה", selection: $period) {
+                            ForEach(Period.allCases) { item in Text(item.rawValue).tag(item) }
                         }
-                        .font(.subheadline)
-                        .padding(.vertical, 4)
+                    } label: {
+                        Label(period.rawValue, systemImage: "line.3.horizontal.decrease")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(VehicleTheme.blue.opacity(0.10), in: Capsule())
                     }
+                    .accessibilityIdentifier("driver-shift-history-period")
                 }
+                if visibleRows.isEmpty {
+                    ContentUnavailableView("אין משמרות להצגה", systemImage: "clock.arrow.circlepath",
+                                           description: Text(rows.isEmpty
+                                                ? "המשמרות שלך יופיעו כאן אחרי הפתיחה הראשונה."
+                                                : "לא נמצאו משמרות בתקופה הזו. אפשר לבחור תקופה אחרת."))
+                }
+                ForEach(visibleRows) { row in historyCard(row) }
             case .failed:
-                VehicleNoticeRow(notice: .init(message: "לא ניתן לטעון את המשמרות. בדוק את החיבור ונסה שוב.",
-                                               style: .error))
+                VehicleCard {
+                    VehicleNoticeRow(notice: .init(message: "לא ניתן לטעון את המשמרות. בדוק את החיבור ונסה שוב.",
+                                                   style: .error))
+                }
             }
         }
         .navigationTitle("היסטוריית המשמרות שלי")
@@ -372,8 +413,60 @@ private struct DriverShiftHistoryView: View {
                     VehicleRefreshButton { await refresh() }
                 }
             }
+            if phase == .ready && !rows.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ShareLink(item: ShiftHistoryExport(rows: rows.map {
+                        .init(plate: $0.plate, openedAt: $0.openedAt, closedAt: $0.closedAt,
+                              startKm: $0.startKm, endKm: $0.endKm)
+                    }), preview: SharePreview("היסטוריית המשמרות שלי")) {
+                        Label("ייצוא לאקסל", systemImage: "square.and.arrow.up").labelStyle(.iconOnly)
+                    }
+                    .accessibilityHint("מייצא את כל המשמרות שנטענו, ללא הסינון")
+                    .accessibilityIdentifier("driver-shift-history-export")
+                }
+            }
         }
         .task { if phase == .loading { await refresh() } }
+    }
+
+    private func historyCard(_ row: DriverShiftHistoryEntry) -> some View {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        return VehicleCard {
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(VehicleTheme.date(row.openedAt, date: .numeric, time: .omitted)).font(.headline)
+                    Label(row.plate, systemImage: "car").accessibilityLabel("לוחית רישוי \(row.plate)")
+                    let start = VehicleTheme.date(row.openedAt, date: .omitted, time: .shortened)
+                    if let closedAt = row.closedAt {
+                        let end = VehicleTheme.date(closedAt, date: .omitted, time: .shortened)
+                        Label("\(start) – \(end)", systemImage: "clock")
+                    } else {
+                        Label("נפתחה ב־\(start)", systemImage: "clock")
+                    }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let distance = VehicleShiftDistance.kilometers(start: row.startKm, end: row.endKm),
+                   row.closedAt != nil {
+                    Text("\(distance.formatted()) ק״מ").font(.headline.monospacedDigit()).foregroundStyle(.tint)
+                } else if row.closedAt == nil {
+                    Label("פעילה", systemImage: "circle.fill").font(.caption.weight(.semibold))
+                }
+            }
+            DisclosureGroup("פרטי מד אוץ וזמנים") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("פתיחה: \(VehicleTheme.date(row.openedAt, date: .numeric, time: .shortened)) · \(row.startKm.formatted()) ק״מ")
+                    if let closedAt = row.closedAt {
+                        Text("סגירה: \(VehicleTheme.date(closedAt, date: .numeric, time: .shortened))")
+                    }
+                    if let endKm = row.endKm { Text("מד אוץ בסיום: \(endKm.formatted()) ק״מ") }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 5)
+            }
+            .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 
     private func refresh() async {
@@ -425,16 +518,35 @@ struct VehicleRefreshButton: View {
 struct VehiclePrimaryButton: View {
     let title: String
     let icon: String
+    var outlined = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 2)
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity, minHeight: 48)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
+        .buttonStyle(VehicleActionStyle(outlined: outlined))
+    }
+}
+
+private struct VehicleActionStyle: ButtonStyle {
+    let outlined: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(outlined ? Color.primary : Color.white)
+            .background(outlined ? VehicleTheme.surface : VehicleTheme.blue,
+                        in: RoundedRectangle(cornerRadius: 13))
+            .overlay {
+                if outlined { RoundedRectangle(cornerRadius: 13).strokeBorder(VehicleTheme.blue, lineWidth: 1.5) }
+            }
+            .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
     }
 }
 
@@ -466,6 +578,14 @@ private struct ShiftReminderSettingsView: View {
 
     var body: some View {
         Form {
+            Section {
+                VehicleHero(icon: "bell.badge") {
+                    Text("שעות עבודה").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("תזכורת מקומית לסיום משמרת").font(.subheadline)
+                }
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
             Section {
                 Toggle("תזכורת למשמרת פתוחה", isOn: Binding(
                     get: { reminders.enabled },
@@ -504,6 +624,9 @@ private struct ShiftReminderSettingsView: View {
             }
             #endif
         }
+        .scrollContentBackground(.hidden)
+        .background(VehicleTheme.canvas.ignoresSafeArea())
+        .tint(VehicleTheme.blue)
         .navigationTitle("שעות עבודה")
         .navigationBarTitleDisplayMode(.inline)
         .task { reminders.didBecomeActive() }

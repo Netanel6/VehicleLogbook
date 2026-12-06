@@ -14,6 +14,16 @@ struct TreatmentPhotoBadge: View {
     @State private var localRetry = 0
     @State private var showingGallery = false
 
+    private var placeholderIcon: String {
+        switch event.kind {
+        case .garage: "wrench.and.screwdriver"
+        case .wash: "drop"
+        case .tires: "circle.circle"
+        case .fuelDevice: "fuelpump"
+        case .other: "car"
+        }
+    }
+
     private var loadKey: String { "\(event.id)/\(version)/\(localRetry)" }
 
     var body: some View {
@@ -30,9 +40,9 @@ struct TreatmentPhotoBadge: View {
                                     .overlay(Image(systemName: "photo.on.rectangle"))
                             }
                         }
-                        .frame(width: 70, height: 56)
+                        .frame(width: 74, height: 60)
                         .clipped()
-                        Text("\(sides.count)")
+                        Text(sides.count == 1 ? "1" : "+\(sides.count - 1)")
                             .monospacedDigit()
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6).padding(.vertical, 3)
@@ -52,6 +62,8 @@ struct TreatmentPhotoBadge: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("התמונות לא נטענו. ניסיון מחדש")
+            } else {
+                VehicleIcon(name: placeholderIcon)
             }
         }
         .task(id: loadKey) { await load() }
@@ -131,10 +143,14 @@ private struct TreatmentGallery: View {
                         }
                         .disabled(index + 1 == sides.count)
                     }
+                    .padding(8)
+                    .background(VehicleTheme.surface, in: RoundedRectangle(cornerRadius: 16))
                     .padding(.horizontal)
                 }
             }
             .padding(.bottom)
+            .background(VehicleTheme.canvas.ignoresSafeArea())
+            .tint(VehicleTheme.blue)
             .navigationTitle("תמונות הטיפול")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("סגור") { dismiss() } } }

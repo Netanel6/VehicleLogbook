@@ -36,6 +36,8 @@ struct ServicePhotoCapture: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("תמונות הרכב (לא חובה)").font(.subheadline.weight(.semibold))
+            Text("אפשר לצלם עד ארבעה צדדים.")
+                .font(.caption).foregroundStyle(.secondary)
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach([ServicePhotoSide.front, .right, .left, .rear], id: \.self) { side in
                     tile(side)
@@ -125,19 +127,18 @@ struct ServicePhotoCapture: View {
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                         .accessibilityHidden(true)
                 } else {
-                    Image(systemName: "camera")
-                        .font(.title3)
-                        .accessibilityHidden(true)
+                    VehicleIcon(name: "camera")
                 }
                 Text(side.captureTitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 65)
-            .padding(6)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 9))
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+            .frame(maxWidth: .infinity, minHeight: 72)
+            .padding(8)
+            .background(VehicleTheme.canvas, in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(VehicleTheme.outline) }
+            .contentShape(RoundedRectangle(cornerRadius: 13))
         }
         .buttonStyle(.plain)
         .disabled(controlsDisabled || requestInProgress)
@@ -175,6 +176,8 @@ struct ServicePhotoCapture: View {
                 .padding()
                 .frame(maxWidth: .infinity)
             }
+            .background(VehicleTheme.canvas.ignoresSafeArea())
+            .tint(VehicleTheme.blue)
             .navigationTitle(side.captureTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
