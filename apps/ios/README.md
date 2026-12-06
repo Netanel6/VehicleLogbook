@@ -73,6 +73,14 @@ Closing the shift on this device cancels the reminder. The alert and its buttons
 only affect local notifications, not Firebase. No FCM, APNs key, or server job
 is configured. iOS Focus and notification settings still apply.
 
+## Keyboard behavior
+
+Driver and service forms use SwiftUI focus. Use **סיום** above the keyboard (also
+for number pads), tap an empty area of the page or the header, or drag the scroll
+view down to dismiss. **Next** moves from email to password and from the service
+location to notes. Dismissal and Return never silently submit a form; multiline
+notes retain their newline key.
+
 ## Read and retry behavior
 
 The vehicle driver home, shift history and service events show the navigation

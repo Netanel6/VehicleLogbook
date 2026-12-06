@@ -21,18 +21,64 @@ enum VehicleTheme {
     }
 }
 
+private struct VehicleKeyboardDismissKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+private extension EnvironmentValues {
+    var vehicleKeyboardDismiss: (() -> Void)? {
+        get { self[VehicleKeyboardDismissKey.self] }
+        set { self[VehicleKeyboardDismissKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// Keep focus local to each screen. Dismissing the keyboard never submits a form.
+    func vehicleKeyboard(isEditing: Bool, dismiss: @escaping () -> Void) -> some View {
+        environment(\.vehicleKeyboardDismiss, isEditing ? dismiss : nil)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    if isEditing {
+                        Spacer()
+                        Button("סיום", action: dismiss)
+                            .accessibilityLabel("סגירת מקלדת")
+                            .accessibilityIdentifier("vehicle-dismiss-keyboard")
+                    }
+                }
+            }
+            .onDisappear(perform: dismiss)
+    }
+}
+
+private struct VehicleKeyboardBackdrop: View {
+    @Environment(\.vehicleKeyboardDismiss) private var dismissKeyboard
+
+    var body: some View {
+        if let dismissKeyboard {
+            // Handle only background taps, not taps on input or action controls above us.
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture(perform: dismissKeyboard)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 struct VehiclePage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 15) { content() }
-                .frame(maxWidth: 620)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .frame(maxWidth: .infinity)
+        GeometryReader { viewport in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 15) { content() }
+                    .frame(maxWidth: 620)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .top)
+                    .background { VehicleKeyboardBackdrop() }
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
         .background(VehicleTheme.canvas.ignoresSafeArea())
         .tint(VehicleTheme.blue)
         .navigationBarTitleDisplayMode(.inline)
@@ -69,6 +115,7 @@ struct VehicleHero<Content: View>: View {
                 }
         }
         .clipShape(RoundedRectangle(cornerRadius: 24))
+        .overlay { VehicleKeyboardBackdrop() }
     }
 }
 
