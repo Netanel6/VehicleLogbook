@@ -15,7 +15,10 @@ struct ShiftDriverView: View {
     @State private var note = ""
 
     @State private var editingShift = false
+    @FocusState private var focusedField: Field?
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    private enum Field: Hashable { case email, password, displayName, plate, odometer, note }
 
     var body: some View {
         NavigationStack {
@@ -49,6 +52,7 @@ struct ShiftDriverView: View {
                 }
             }
             .disabled(model.busy)
+            .vehicleKeyboard(isEditing: focusedField != nil) { focusedField = nil }
             .navigationTitle("ספר רכב")
             .toolbar {
                 if model.canRetryServer && !model.busy {
@@ -65,6 +69,7 @@ struct ShiftDriverView: View {
         .environment(\.layoutDirection, .rightToLeft)
         .task { if model.state == .connecting { await model.refresh() } }
         .onChange(of: model.state, initial: true) { _, state in
+            focusedField = nil
             if state != .needsDisplayName { displayNameDraft = "" }
             syncReminder()
         }
@@ -87,11 +92,15 @@ struct ShiftDriverView: View {
             VehicleField(title: "שם להצגה") {
                 TextField("שם להצגה", text: $displayNameDraft)
                     .textContentType(.name)
+                    .focused($focusedField, equals: .displayName)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("driver-display-name")
             }
             VehiclePrimaryButton(title: "שמירה והמשך", icon: "checkmark") {
+                focusedField = nil
                 Task { await model.saveDisplayName(displayNameDraft) }
             }
             .disabled(DriverDisplayName.normalized(displayNameDraft) == nil)
@@ -132,14 +141,22 @@ struct ShiftDriverView: View {
                 TextField("כתובת אימייל", text: $email)
                     .keyboardType(.emailAddress)
                     .textContentType(.username)
+                    .focused($focusedField, equals: .email)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .password }
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .environment(\.layoutDirection, .leftToRight)
             }
             VehicleField(title: "סיסמה") {
-                SecureField("סיסמה", text: $password).textContentType(.password)
+                SecureField("סיסמה", text: $password)
+                    .textContentType(.password)
+                    .focused($focusedField, equals: .password)
+                    .submitLabel(.done)
+                    .onSubmit { focusedField = nil }
             }
             VehiclePrimaryButton(title: "כניסת נהג", icon: "person.crop.circle.badge.checkmark") {
+                focusedField = nil
                 let candidate = password
                 password = ""
                 Task { await model.signIn(email: email, password: candidate) }
@@ -248,12 +265,16 @@ struct ShiftDriverView: View {
         return VStack(alignment: .leading, spacing: 12) {
             if !closing {
                 VehicleField(title: "מספר לוחית רישוי") {
-                    TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
+                    TextField("מספר לוחית רישוי", text: $plate)
+                        .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .plate)
                 }
             }
             let kmTitle = closing ? "ק״מ בסיום" : "ק״מ בפתיחה"
             VehicleField(title: kmTitle) {
-                TextField(kmTitle, text: $km).keyboardType(.numberPad)
+                TextField(kmTitle, text: $km)
+                    .keyboardType(.numberPad)
+                    .focused($focusedField, equals: .odometer)
             }
             if let shift = model.active,
                let distance = VehicleShiftDistance.kilometers(start: shift.startKm, end: Int(km)) {
@@ -262,10 +283,13 @@ struct ShiftDriverView: View {
                     .accessibilityIdentifier("driver-shift-distance-preview")
             }
             VehicleField(title: "הערה (לא חובה)") {
-                TextField("הערה (לא חובה)", text: $note, axis: .vertical).lineLimit(1...4)
+                TextField("הערה (לא חובה)", text: $note, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($focusedField, equals: .note)
             }
             VehiclePrimaryButton(title: closing ? "סגירת משמרת" : "פתיחת משמרת",
                                  icon: closing ? "stop.fill" : "play.fill") {
+                focusedField = nil
                 Task {
                     if closing {
                         await model.end(odometer: km, note: note)
@@ -278,7 +302,11 @@ struct ShiftDriverView: View {
             }
             .accessibilityIdentifier("driver-main-action")
             .disabled(model.shiftNeedsRefresh)
-            Button("סגירת הטופס") { editingShift = false }.font(.subheadline)
+            Button("סגירת הטופס") {
+                focusedField = nil
+                editingShift = false
+            }
+            .font(.subheadline)
         }
     }
 
@@ -330,6 +358,7 @@ struct ShiftDriverView: View {
     }
 
     private func resetForm() {
+        focusedField = nil
         editingShift = false
         plate = ""
         km = ""

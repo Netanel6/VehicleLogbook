@@ -20,6 +20,9 @@ struct ServiceEventsView: View {
     @State private var discardPhotos: PhotoDiscard?
     @State private var photoVersions: [String: Int] = [:]
     @State private var showingArrival = false
+    @FocusState private var focusedField: Field?
+
+    private enum Field: Hashable { case plate, place, note }
 
     private struct PendingPhotoUpload {
         let eventID: String
@@ -63,6 +66,7 @@ struct ServiceEventsView: View {
             }
             historySection
         }
+        .vehicleKeyboard(isEditing: focusedField != nil) { focusedField = nil }
         .navigationTitle("אירועי שירות")
         .navigationBarBackButtonHidden(isSavingArrival || pendingPhotos != nil)
         .confirmationDialog("לוותר על התמונות שלא נשמרו?", isPresented: Binding(
@@ -159,11 +163,20 @@ struct ServiceEventsView: View {
                 .pickerStyle(.menu)
             }
             VehicleField(title: "מספר לוחית רישוי") {
-                TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
+                TextField("מספר לוחית רישוי", text: $plate)
+                    .keyboardType(.numberPad)
+                    .focused($focusedField, equals: .plate)
             }
-            VehicleField(title: "מקום השירות") { TextField("מקום השירות", text: $place) }
+            VehicleField(title: "מקום השירות") {
+                TextField("מקום השירות", text: $place)
+                    .focused($focusedField, equals: .place)
+                    .submitLabel(.next)
+                    .onSubmit { focusedField = .note }
+            }
             VehicleField(title: "הערה (לא חובה)") {
-                TextField("הערה (לא חובה)", text: $note, axis: .vertical).lineLimit(1...4)
+                TextField("הערה (לא חובה)", text: $note, axis: .vertical)
+                    .lineLimit(1...4)
+                    .focused($focusedField, equals: .note)
             }
             ServicePhotoCapture(photos: $draftPhotos, requestInProgress: $readingPhoto,
                                 controlsDisabled: activity != nil)
@@ -174,7 +187,10 @@ struct ServiceEventsView: View {
                     .accessibilityIdentifier("service-record-arrival")
                     .disabled(needsRefresh || activity != nil || readingPhoto)
             }
-            Button("סגירת הטופס") { showingArrival = false }
+            Button("סגירת הטופס") {
+                focusedField = nil
+                showingArrival = false
+            }
                 .font(.subheadline).disabled(readingPhoto)
             Text("אפשר לרשום אירוע גם כשאין משמרת פתוחה.")
                 .font(.footnote).foregroundStyle(.secondary)
@@ -227,6 +243,7 @@ struct ServiceEventsView: View {
 
     private func submitArrival() {
         guard pendingPhotos == nil, !readingPhoto else { return }
+        focusedField = nil
         guard let draft = ServiceDraft(plate: plate, kind: kind, place: place, note: note) else {
             notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מקום עד 120 תווים והערה עד 500 תווים.",
                            style: .warning)
