@@ -340,18 +340,33 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
         )
     }
 
-    func recordArrival(_ draft: ServiceDraft) async throws -> String {
-        let user = try uid()
-        let row = db.collection("serviceEvents").document()
-        _ = try await db.runTransaction { @Sendable transaction, _ in
-            transaction.setData([
-                "driverId": user, "plate": draft.plate, "kind": draft.kind.rawValue,
-                "place": draft.place, "note": draft.note, "stage": ServiceStage.arrived.rawValue,
-                "arrivedAt": FieldValue.serverTimestamp()
-            ], forDocument: row)
-            return nil
+    func recordArrival(_ draft: ServiceDraft, id: String) async throws {
+        guard let user = auth.currentUser else { throw DriverError.authorization }
+        guard id.utf8.count == 20, id.utf8.allSatisfy({
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        }) else { throw ServiceEventError.invalidRecord }
+        let row = db.collection("serviceEvents").document(id)
+        let driverID = user.uid
+        do {
+            _ = try await db.runTransaction { @Sendable transaction, _ in
+                transaction.setData([
+                    "driverId": driverID, "plate": draft.plate, "kind": draft.kind.rawValue,
+                    "place": draft.place, "note": draft.note, "stage": ServiceStage.arrived.rawValue,
+                    "arrivedAt": FieldValue.serverTimestamp()
+                ], forDocument: row)
+                return nil
+            }
+        } catch {
+            // A stable ID makes retry safe even if an earlier attempt committed but
+            // lost its acknowledgement. Rules disallow rewriting an existing arrival.
+            try checkSession(user)
+            if let existing = try? await serviceEvent(id: id), draft.matches(existing) {
+                try checkSession(user)
+                return
+            }
+            throw error
         }
-        return row.documentID
+        try checkSession(user)
     }
 
     func uploadServicePhoto(_ jpeg: Data, side: ServicePhotoSide, eventID: String) async throws {
@@ -364,7 +379,8 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
         metadata.contentType = "image/jpeg"
         metadata.cacheControl = "private, no-store"
         // Every side has one stable path, including on retry.
-        _ = try await folder.child("\(side.rawValue).jpg").putDataAsync(jpeg, metadata: metadata)
+        let upload = CancellableServicePhotoUpload()
+        try await upload.put(jpeg, into: folder.child("\(side.rawValue).jpg"), metadata: metadata)
         guard auth.currentUser === user else { throw CancellationError() }
         photoSideCache.invalidate(eventID)
         photoDataCache.invalidate(PhotoKey(eventID: eventID, side: side))
@@ -465,5 +481,41 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
                 return nil
             }
         }
+    }
+}
+
+
+/// Cancel the SDK task as well as the Swift waiter. The callback and cancellation
+/// are serialized on MainActor so only one resumes the continuation.
+@MainActor
+private final class CancellableServicePhotoUpload {
+    private var task: StorageUploadTask?
+    private var waiter: CheckedContinuation<Void, Error>?
+
+    func put(_ data: Data, into reference: StorageReference, metadata: StorageMetadata) async throws {
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { continuation in
+                waiter = continuation
+                task = reference.putData(data, metadata: metadata) { [weak self] _, error in
+                    Task { @MainActor in
+                        if let error { self?.complete(.failure(error)) }
+                        else { self?.complete(.success(())) }
+                    }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.task?.cancel()
+                self.complete(.failure(CancellationError()))
+            }
+        }
+    }
+
+    private func complete(_ result: Result<Void, Error>) {
+        let continuation = waiter
+        waiter = nil
+        task = nil
+        continuation?.resume(with: result)
     }
 }

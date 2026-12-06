@@ -16,13 +16,21 @@ struct ServiceEventsView: View {
     @State private var needsRefresh = true
     @State private var draftPhotos: [ServicePhotoSide: Data] = [:]
     @State private var readingPhoto = false
+    @State private var arrivalAttempt: ArrivalAttempt?
     @State private var pendingPhotos: PendingPhotoUpload?
     @State private var discardPhotos: PhotoDiscard?
+    @State private var confirmLeavingUnverifiedArrival = false
     @State private var photoVersions: [String: Int] = [:]
     @State private var showingArrival = false
     @FocusState private var focusedField: Field?
 
     private enum Field: Hashable { case plate, place, note }
+
+    private struct ArrivalAttempt {
+        let eventID: String
+        let draft: ServiceDraft
+        let photos: [ServicePhotoSide: Data]
+    }
 
     private struct PendingPhotoUpload {
         let eventID: String
@@ -68,7 +76,7 @@ struct ServiceEventsView: View {
         }
         .vehicleKeyboard(isEditing: focusedField != nil) { focusedField = nil }
         .navigationTitle("אירועי שירות")
-        .navigationBarBackButtonHidden(isSavingArrival || pendingPhotos != nil)
+        .navigationBarBackButtonHidden(isSavingArrival || pendingPhotos != nil || arrivalAttempt != nil)
         .confirmationDialog("לוותר על התמונות שלא נשמרו?", isPresented: Binding(
             get: { discardPhotos != nil },
             set: { if !$0 { discardPhotos = nil } }
@@ -85,10 +93,20 @@ struct ServiceEventsView: View {
         } message: {
             Text("האירוע עצמו כבר נשמר. הפעולה מבטלת רק את התמונות שעדיין לא אושרו בשרת.")
         }
+        .confirmationDialog("לצאת לפני שאישור השמירה התקבל?",
+                            isPresented: $confirmLeavingUnverifiedArrival, titleVisibility: .visible) {
+            Button("יציאה מהמסך", role: .destructive) { dismiss() }
+            Button("להישאר", role: .cancel) {}
+        } message: {
+            Text("ייתכן שהאירוע כבר נשמר. בכניסה הבאה בדוק את רשימת האירועים לפני יצירת אירוע נוסף.")
+        }
         .toolbar {
-            if pendingPhotos != nil && !isSavingArrival {
+            if (pendingPhotos != nil || arrivalAttempt != nil) && !isSavingArrival {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { discardPhotos = .leave } label: {
+                    Button {
+                        if pendingPhotos != nil { discardPhotos = .leave }
+                        else { confirmLeavingUnverifiedArrival = true }
+                    } label: {
                         Label("חזרה", systemImage: "chevron.backward")
                     }
                 }
@@ -156,32 +174,35 @@ struct ServiceEventsView: View {
     private var arrivalForm: some View {
         VehicleCard {
             VehicleHeading(title: "אירוע שירות חדש")
-            VehicleField(title: "סוג שירות") {
-                Picker("סוג שירות", selection: $kind) {
-                    ForEach(ServiceKind.allCases) { kind in Text(kind.title).tag(kind) }
+            Group {
+                VehicleField(title: "סוג שירות") {
+                    Picker("סוג שירות", selection: $kind) {
+                        ForEach(ServiceKind.allCases) { kind in Text(kind.title).tag(kind) }
+                    }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
+                VehicleField(title: "מספר לוחית רישוי") {
+                    TextField("מספר לוחית רישוי", text: $plate)
+                        .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .plate)
+                }
+                VehicleField(title: "מקום השירות") {
+                    TextField("מקום השירות", text: $place)
+                        .focused($focusedField, equals: .place)
+                        .submitLabel(.next)
+                        .onSubmit { focusedField = .note }
+                }
+                VehicleField(title: "הערה (לא חובה)") {
+                    TextField("הערה (לא חובה)", text: $note, axis: .vertical)
+                        .lineLimit(1...4)
+                        .focused($focusedField, equals: .note)
+                }
             }
-            VehicleField(title: "מספר לוחית רישוי") {
-                TextField("מספר לוחית רישוי", text: $plate)
-                    .keyboardType(.numberPad)
-                    .focused($focusedField, equals: .plate)
-            }
-            VehicleField(title: "מקום השירות") {
-                TextField("מקום השירות", text: $place)
-                    .focused($focusedField, equals: .place)
-                    .submitLabel(.next)
-                    .onSubmit { focusedField = .note }
-            }
-            VehicleField(title: "הערה (לא חובה)") {
-                TextField("הערה (לא חובה)", text: $note, axis: .vertical)
-                    .lineLimit(1...4)
-                    .focused($focusedField, equals: .note)
-            }
+            .disabled(arrivalAttempt != nil)
             ServicePhotoCapture(photos: $draftPhotos, requestInProgress: $readingPhoto,
-                                controlsDisabled: activity != nil)
+                                controlsDisabled: activity != nil || arrivalAttempt != nil)
             if activity == .arrival {
-                ProgressView("שומר הגעה ומעדכן את הרשימה…")
+                ProgressView("שומר הגעה…")
             } else {
                 VehiclePrimaryButton(title: "רישום הגעה", icon: "location.circle.fill", action: submitArrival)
                     .accessibilityIdentifier("service-record-arrival")
@@ -191,7 +212,7 @@ struct ServiceEventsView: View {
                 focusedField = nil
                 showingArrival = false
             }
-                .font(.subheadline).disabled(readingPhoto)
+                .font(.subheadline).disabled(readingPhoto || arrivalAttempt != nil)
             Text("אפשר לרשום אירוע גם כשאין משמרת פתוחה.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
@@ -242,63 +263,105 @@ struct ServiceEventsView: View {
     }
 
     private func submitArrival() {
-        guard pendingPhotos == nil, !readingPhoto else { return }
+        guard activity == nil, pendingPhotos == nil, !readingPhoto, !needsRefresh else { return }
         focusedField = nil
         guard let draft = ServiceDraft(plate: plate, kind: kind, place: place, note: note) else {
             notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מקום עד 120 תווים והערה עד 500 תווים.",
                            style: .warning)
             return
         }
+        if let arrivalAttempt, draft != arrivalAttempt.draft {
+            notice = .init(message: "שמירת ההגעה הקודמת עדיין לא אושרה. יש לרענן או לנסות שוב עם הפרטים המקוריים.",
+                           style: .warning)
+            return
+        }
+        let attempt = arrivalAttempt ?? ArrivalAttempt(
+            eventID: String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(20)),
+            draft: draft,
+            photos: draftPhotos
+        )
+        arrivalAttempt = attempt
         Task {
             await perform(.arrival) {
-                let eventID = try await repository.recordArrival(draft)
-                plate = ""; place = ""; note = ""
-                showingArrival = false
-                notice = .init(message: "ההגעה נשמרה.", style: .success)
-                if !draftPhotos.isEmpty {
-                    pendingPhotos = PendingPhotoUpload(eventID: eventID, remaining: draftPhotos)
-                    draftPhotos = [:]
-                    await uploadPendingPhotos()
+                try await VehicleDeadline.run(after: .seconds(15)) {
+                    try await repository.recordArrival(attempt.draft, id: attempt.eventID)
                 }
-                await reloadAfterWrite(eventID: eventID)
+                await completeArrival(attempt)
             }
         }
     }
 
+    private func completeArrival(_ attempt: ArrivalAttempt, alreadyListed: Bool = false) async {
+        arrivalAttempt = nil
+        plate = ""; place = ""; note = ""
+        showingArrival = false
+        draftPhotos = [:]
+        notice = .init(message: "ההגעה נשמרה.", style: .success)
+
+        // Arrival is committed independently of attachments. Load its confirmed
+        // record while the optional photo batch runs, not after all uploads.
+        if !attempt.photos.isEmpty {
+            pendingPhotos = PendingPhotoUpload(eventID: attempt.eventID, remaining: attempt.photos)
+            activity = .photos
+            async let upload: Void = uploadPendingPhotos()
+            if !alreadyListed { await reloadAfterWrite(eventID: attempt.eventID) }
+            await upload
+        } else if !alreadyListed {
+            await reloadAfterWrite(eventID: attempt.eventID)
+        }
+    }
+
     private func uploadPendingPhotos() async {
-        guard var pending = pendingPhotos else { return }
-        for side in [ServicePhotoSide.front, .right, .left, .rear] {
-            if Task.isCancelled { break }
-            guard let jpeg = pending.remaining[side] else { continue }
-            do {
-                try await repository.uploadServicePhoto(jpeg, side: side, eventID: pending.eventID)
+        guard let pending = pendingPhotos else { return }
+        let uploads = pending.remaining
+        await withTaskGroup(of: ServicePhotoSide?.self) { group in
+            for (side, jpeg) in uploads {
+                group.addTask { @MainActor in
+                    do {
+                        try await VehicleDeadline.run(after: .seconds(18)) {
+                            try await repository.uploadServicePhoto(jpeg, side: side, eventID: pending.eventID)
+                        }
+                        return side
+                    } catch {
+                        return nil // Keep only unconfirmed sides for retry, using the same object keys.
+                    }
+                }
+            }
+            for await saved in group {
+                guard let saved else { continue }
                 photoVersions[pending.eventID, default: 0] += 1
-                pending.remaining.removeValue(forKey: side)
-                pendingPhotos = pending.remaining.isEmpty ? nil : pending
-            } catch is CancellationError {
-                break
-            } catch {
-                // The same event/side is retried; successful uploads are never resent.
-                // Preserve this photo in memory and continue trying the other sides.
+                pendingPhotos?.remaining.removeValue(forKey: saved)
             }
         }
-        if pending.remaining.isEmpty {
-            notice = .init(message: "האירוע והתמונות נשמרו.", style: .success)
+        if pendingPhotos?.remaining.isEmpty == true {
+            pendingPhotos = nil
+            if !needsRefresh {
+                notice = .init(message: "האירוע והתמונות נשמרו.", style: .success)
+            }
         }
     }
 
     private func reload() async {
         await perform(.loading) {
-            let updated = try await repository.serviceEvents()
+            let updated = try await VehicleDeadline.run(after: .seconds(10)) {
+                try await repository.serviceEvents()
+            }
             try Task.checkCancellation()
             events = updated
             needsRefresh = false
+            if let attempt = arrivalAttempt, updated.contains(where: {
+                $0.id == attempt.eventID && attempt.draft.matches($0)
+            }) {
+                await completeArrival(attempt, alreadyListed: true)
+            }
         }
     }
 
     private func reloadAfterWrite(eventID: String) async {
         do {
-            let updated = try await repository.serviceEvent(id: eventID)
+            let updated = try await VehicleDeadline.run(after: .seconds(8)) {
+                try await repository.serviceEvent(id: eventID)
+            }
             try Task.checkCancellation()
             events.removeAll { $0.id == updated.id }
             events.append(updated)
