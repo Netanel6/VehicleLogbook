@@ -19,6 +19,7 @@ struct ServiceEventsView: View {
     @State private var pendingPhotos: PendingPhotoUpload?
     @State private var discardPhotos: PhotoDiscard?
     @State private var photoVersions: [String: Int] = [:]
+    @State private var showingArrival = false
 
     private struct PendingPhotoUpload {
         let eventID: String
@@ -37,18 +38,27 @@ struct ServiceEventsView: View {
     private var completedEvents: [ServiceEvent] { ServiceEvent.completedHistory(in: events) }
 
     var body: some View {
-        Form {
+        VehiclePage {
+            VehicleHero(icon: "wrench.and.screwdriver") {
+                Text("אירועי שירות").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                Text("טיפולים, תיקונים ותיעוד הרכב").font(.subheadline)
+            }
             if activity == .loading || notice != nil || needsRefresh {
                 feedbackSection
             }
             if let pendingPhotos {
                 pendingPhotoSection(pendingPhotos)
-            } else {
+            } else if showingArrival {
                 arrivalForm
+            } else {
+                VehiclePrimaryButton(title: "תיעוד אירוע", icon: "plus") { showingArrival = true }
+                    .accessibilityIdentifier("service-show-arrival")
+                    .disabled(needsRefresh || activity != nil)
             }
             if !activeEvents.isEmpty {
-                Section("אירועים בטיפול") {
-                    ForEach(activeEvents) { event in eventCard(event) }
+                VehicleHeading(title: "אירועים בטיפול")
+                ForEach(activeEvents) { event in
+                    VehicleCard { eventCard(event) }
                 }
             }
             historySection
@@ -88,10 +98,12 @@ struct ServiceEventsView: View {
         .task { if needsRefresh && notice == nil { await reload() } }
     }
 
+    @ViewBuilder
     private var historySection: some View {
         let history = completedEvents
-        return Section {
-            if history.isEmpty {
+        VehicleHeading(title: "היסטוריית טיפולים")
+        if history.isEmpty {
+            VehicleCard {
                 if activity == .loading || (needsRefresh && notice == nil) {
                     ProgressView("טוען היסטוריית טיפולים…")
                 } else if needsRefresh {
@@ -102,32 +114,32 @@ struct ServiceEventsView: View {
                     Text("טיפולים שהסתיימו יופיעו כאן.")
                         .foregroundStyle(.secondary)
                 }
-            } else {
-                if needsRefresh {
-                    Label("מוצגים טיפולים מהטעינה האחרונה.", systemImage: "clock")
-                        .font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else {
+            if needsRefresh {
+                Label("מוצגים טיפולים מהטעינה האחרונה.", systemImage: "clock")
+                .font(.subheadline).foregroundStyle(.secondary)
+            }
+            if !needsRefresh && activity == nil {
+                ShareLink(
+                item: TreatmentHistoryExport(events: history),
+                preview: SharePreview("היסטוריית טיפולים", image: Image(systemName: "tablecells"))
+                ) {
+                Label("ייצוא היסטוריית טיפולים ל־Excel", systemImage: "square.and.arrow.up")
                 }
-                if !needsRefresh && activity == nil {
-                    ShareLink(
-                        item: TreatmentHistoryExport(events: history),
-                        preview: SharePreview("היסטוריית טיפולים", image: Image(systemName: "tablecells"))
-                    ) {
-                        Label("ייצוא היסטוריית טיפולים ל־Excel", systemImage: "square.and.arrow.up")
-                    }
-                    .accessibilityIdentifier("driver-treatment-history-export")
-                }
-                ForEach(history) { event in
-                    ServiceHistoryRow(event: event, repository: repository,
-                                      photoVersion: photoVersions[event.id, default: 0])
+                .accessibilityIdentifier("driver-treatment-history-export")
+            }
+            ForEach(history) { event in
+                VehicleCard {
+                ServiceHistoryRow(event: event, repository: repository,
+                                  photoVersion: photoVersions[event.id, default: 0])
                 }
             }
-        } header: {
-            Text("היסטוריית טיפולים")
         }
     }
 
     private var feedbackSection: some View {
-        Section {
+        VehicleCard {
             if activity == .loading || (needsRefresh && notice == nil) {
                 ProgressView("טוען אירועים מהשרת…")
             }
@@ -138,14 +150,21 @@ struct ServiceEventsView: View {
     }
 
     private var arrivalForm: some View {
-        Section {
-            Picker("סוג שירות", selection: $kind) {
-                ForEach(ServiceKind.allCases) { kind in Text(kind.title).tag(kind) }
+        VehicleCard {
+            VehicleHeading(title: "אירוע שירות חדש")
+            VehicleField(title: "סוג שירות") {
+                Picker("סוג שירות", selection: $kind) {
+                    ForEach(ServiceKind.allCases) { kind in Text(kind.title).tag(kind) }
+                }
+                .pickerStyle(.menu)
             }
-            TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
-            TextField("מקום השירות", text: $place)
-            TextField("הערה (לא חובה)", text: $note, axis: .vertical)
-                .lineLimit(1...4)
+            VehicleField(title: "מספר לוחית רישוי") {
+                TextField("מספר לוחית רישוי", text: $plate).keyboardType(.numberPad)
+            }
+            VehicleField(title: "מקום השירות") { TextField("מקום השירות", text: $place) }
+            VehicleField(title: "הערה (לא חובה)") {
+                TextField("הערה (לא חובה)", text: $note, axis: .vertical).lineLimit(1...4)
+            }
             ServicePhotoCapture(photos: $draftPhotos, requestInProgress: $readingPhoto,
                                 controlsDisabled: activity != nil)
             if activity == .arrival {
@@ -155,16 +174,17 @@ struct ServiceEventsView: View {
                     .accessibilityIdentifier("service-record-arrival")
                     .disabled(needsRefresh || activity != nil || readingPhoto)
             }
-        } header: {
-            Text("אירוע שירות חדש")
-        } footer: {
+            Button("סגירת הטופס") { showingArrival = false }
+                .font(.subheadline).disabled(readingPhoto)
             Text("אפשר לרשום אירוע גם כשאין משמרת פתוחה.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
         .disabled(activity != nil)
     }
 
     private func pendingPhotoSection(_ pending: PendingPhotoUpload) -> some View {
-        Section("תמונות לאירוע שנשמר") {
+        VehicleCard {
+            VehicleHeading(title: "תמונות לאירוע שנשמר")
             if isSavingArrival {
                 ProgressView("מעלה את התמונות לאירוע…")
             } else {
@@ -216,6 +236,7 @@ struct ServiceEventsView: View {
             await perform(.arrival) {
                 let eventID = try await repository.recordArrival(draft)
                 plate = ""; place = ""; note = ""
+                showingArrival = false
                 notice = .init(message: "ההגעה נשמרה.", style: .success)
                 if !draftPhotos.isEmpty {
                     pendingPhotos = PendingPhotoUpload(eventID: eventID, remaining: draftPhotos)
@@ -326,8 +347,8 @@ private struct ServiceEventCard: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(event.place).font(.headline)
-                    Text("\(event.kind.title) · רכב \(event.plate)")
+                    Text(event.kind.title).font(.headline)
+                    Text("\(event.place) · רכב \(event.plate)")
                         .font(.subheadline).foregroundStyle(.secondary)
                     Label {
                         Text(statusTitle)
@@ -340,7 +361,12 @@ private struct ServiceEventCard: View {
                 Spacer(minLength: 0)
                 TreatmentPhotoBadge(event: event, repository: repository, version: photoVersion)
             }
-            ServiceEventDetails(event: event)
+            DisclosureGroup("זמנים ופרטי האירוע") {
+                ServiceEventDetails(event: event)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+            }
+            .font(.subheadline)
             if saving {
                 ProgressView("שומר את עדכון האירוע…")
             } else if let next = event.stage.next.first {
@@ -363,29 +389,30 @@ private struct ServiceHistoryRow: View {
     let event: ServiceEvent
     let repository: any ServiceEventsRepository
     let photoVersion: Int
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             DisclosureGroup {
-            ServiceEventDetails(event: event)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(event.place).font(.headline)
-                Text("\(event.kind.title) · רכב \(event.plate)")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Group {
+                ServiceEventDetails(event: event)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+            } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(event.kind.title).font(.headline).foregroundStyle(.primary)
+                    Text("\(event.place) · רכב \(event.plate)")
+                        .font(.subheadline).foregroundStyle(.secondary)
                     if let departedAt = event.departedAt {
-                        Text("הסתיים: \(departedAt.formatted(.dateTime.day().month().year().hour().minute()))")
+                        Text(VehicleTheme.date(departedAt, date: .numeric, time: .shortened))
+                            .font(.footnote).foregroundStyle(.secondary)
                     } else {
-                        Text("מועד סיום לא תועד")
+                        Text("מועד סיום לא תועד").font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                .font(.footnote).foregroundStyle(.secondary)
+                .padding(.vertical, 3)
             }
-            .padding(.vertical, 3)
-        }
             .accessibilityIdentifier("service-history-" + event.id)
             TreatmentPhotoBadge(event: event, repository: repository, version: photoVersion)
         }
