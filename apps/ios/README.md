@@ -96,3 +96,12 @@ disk or use public links.
 ## Validation status
 Upstream CI is not product validation.
 See ../../docs/PROJECT_CONTEXT.md for current evidence.
+
+
+Recording a service arrival and uploading its optional photos are separate steps.
+The confirmed event appears without waiting for photos. If an upload cannot be
+confirmed, the user can retry the remaining sides while the screen is open;
+retrying reuses the same event and photo slot. If arrival itself is not confirmed,
+refresh or retry the same draft rather than starting another event. Draft identity
+is retained only while the screen is open. Leaving before confirmation requires
+acknowledging that the event may already be saved.

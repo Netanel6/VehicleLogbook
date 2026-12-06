@@ -58,7 +58,7 @@ enum ServiceStage: String, Sendable {
     }
 }
 
-struct ServiceEvent: Identifiable {
+struct ServiceEvent: Identifiable, Sendable {
     let id: String
     let plate: String
     let kind: ServiceKind
@@ -79,11 +79,15 @@ struct ServiceEvent: Identifiable {
     }
 }
 
-struct ServiceDraft: Sendable {
+struct ServiceDraft: Sendable, Equatable {
     let plate: String
     let kind: ServiceKind
     let place: String
     let note: String
+
+    func matches(_ event: ServiceEvent) -> Bool {
+        plate == event.plate && kind == event.kind && place == event.place && note == event.note
+    }
 
     init?(plate: String, kind: ServiceKind, place: String, note: String) {
         let plate = plate.filter { !$0.isWhitespace && $0 != "-" }
@@ -102,7 +106,7 @@ struct ServiceDraft: Sendable {
 protocol ServiceEventsRepository {
     func serviceEvents() async throws -> [ServiceEvent]
     func serviceEvent(id: String) async throws -> ServiceEvent
-    func recordArrival(_ draft: ServiceDraft) async throws -> String
+    func recordArrival(_ draft: ServiceDraft, id: String) async throws
     func uploadServicePhoto(_ jpeg: Data, side: ServicePhotoSide, eventID: String) async throws
     func servicePhotoSides(eventID: String) async throws -> [ServicePhotoSide]
     func downloadServicePhoto(_ side: ServicePhotoSide, eventID: String) async throws -> Data
