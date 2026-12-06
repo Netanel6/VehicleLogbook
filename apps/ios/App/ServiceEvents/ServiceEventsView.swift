@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 struct ServiceEventsView: View {
     let repository: any ServiceEventsRepository
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var events: [ServiceEvent] = []
     @State private var kind = ServiceKind.garage
     @State private var plate = ""
@@ -37,7 +37,7 @@ struct ServiceEventsView: View {
         var remaining: [ServicePhotoSide: Data]
     }
 
-    private enum PhotoDiscard: Equatable { case remain, leave }
+    private enum PhotoDiscard { case remain }
 
     private enum Activity: Equatable {
         case loading, arrival, photos, stage(String)
@@ -50,43 +50,46 @@ struct ServiceEventsView: View {
 
     var body: some View {
         VehiclePage {
-            VehicleHero(icon: "wrench.and.screwdriver") {
-                Text("אירועי שירות").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text("טיפולים, תיקונים ותיעוד הרכב").font(.subheadline)
-            }
-            if activity == .loading || notice != nil || needsRefresh {
-                feedbackSection
-            }
-            if let pendingPhotos {
-                pendingPhotoSection(pendingPhotos)
-            } else if showingArrival {
+            if showingArrival {
+                VehicleHero(icon: "plus.circle") {
+                    Text("אירוע שירות חדש").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("פרטי הטיפול ותמונות הרכב").font(.subheadline)
+                }
+                if needsRefresh || activity == .loading { feedbackSection }
                 arrivalForm
             } else {
-                VehiclePrimaryButton(title: "תיעוד אירוע", icon: "plus") { showingArrival = true }
-                    .accessibilityIdentifier("service-show-arrival")
-                    .disabled(needsRefresh || activity != nil)
-            }
-            if !activeEvents.isEmpty {
-                VehicleHeading(title: "אירועים בטיפול")
-                ForEach(activeEvents) { event in
-                    VehicleCard { eventCard(event) }
+                VehicleHero(icon: "wrench.and.screwdriver.fill") {
+                    Text("אירועי שירות").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("טיפולים, תיקונים ותיעוד הרכב").font(.subheadline)
                 }
+                if activity == .loading || notice != nil || needsRefresh { feedbackSection }
+                if let pendingPhotos {
+                    pendingPhotoSection(pendingPhotos)
+                } else {
+                    VehiclePrimaryButton(title: "תיעוד אירוע", icon: "plus") { setArrivalForm(true) }
+                        .accessibilityIdentifier("service-show-arrival")
+                        .disabled(needsRefresh || activity != nil)
+                }
+                if !activeEvents.isEmpty {
+                    ServiceSectionTitle(title: "אירועים בטיפול", count: activeEvents.count)
+                    ForEach(activeEvents) { event in VehicleCard { eventCard(event) } }
+                }
+                historySection
             }
-            historySection
         }
+        .id(showingArrival)
         .vehicleKeyboard(isEditing: focusedField != nil) { focusedField = nil }
-        .navigationTitle("אירועי שירות")
-        .navigationBarBackButtonHidden(isSavingArrival || pendingPhotos != nil || arrivalAttempt != nil)
+        .navigationTitle(showingArrival ? "אירוע חדש" : "אירועי שירות")
+        .navigationBarBackButtonHidden(showingArrival || isSavingArrival || pendingPhotos != nil || arrivalAttempt != nil)
         .confirmationDialog("לוותר על התמונות שלא נשמרו?", isPresented: Binding(
             get: { discardPhotos != nil },
             set: { if !$0 { discardPhotos = nil } }
         ), titleVisibility: .visible) {
-            if let mode = discardPhotos {
+            if discardPhotos != nil {
                 Button("ויתור על התמונות", role: .destructive) {
                     pendingPhotos = nil
                     discardPhotos = nil
                     notice = .init(message: "האירוע נשמר. התמונות שלא הועלו הוסרו מהטיוטה.", style: .warning)
-                    if mode == .leave { dismiss() }
                 }
             }
             Button("ביטול", role: .cancel) {}
@@ -95,20 +98,29 @@ struct ServiceEventsView: View {
         }
         .confirmationDialog("לצאת לפני שאישור השמירה התקבל?",
                             isPresented: $confirmLeavingUnverifiedArrival, titleVisibility: .visible) {
-            Button("יציאה מהמסך", role: .destructive) { dismiss() }
+            Button("חזרה לרשימה", role: .destructive) {
+                arrivalAttempt = nil
+                plate = ""; place = ""; note = ""
+                draftPhotos = [:]
+                // An abandoned ambiguous write may still exist; verify before enabling a new arrival.
+                needsRefresh = true
+                setArrivalForm(false)
+            }
             Button("להישאר", role: .cancel) {}
         } message: {
-            Text("ייתכן שהאירוע כבר נשמר. בכניסה הבאה בדוק את רשימת האירועים לפני יצירת אירוע נוסף.")
+            Text("ייתכן שהאירוע כבר נשמר. רענן את הרשימה ובדוק אם האירוע כבר קיים לפני יצירת אירוע נוסף.")
         }
         .toolbar {
-            if (pendingPhotos != nil || arrivalAttempt != nil) && !isSavingArrival {
+            if showingArrival && !isSavingArrival {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
-                        if pendingPhotos != nil { discardPhotos = .leave }
-                        else { confirmLeavingUnverifiedArrival = true }
+                        if arrivalAttempt != nil { confirmLeavingUnverifiedArrival = true }
+                        else { setArrivalForm(false) }
                     } label: {
                         Label("חזרה", systemImage: "chevron.backward")
                     }
+                    .disabled(readingPhoto)
+                    .accessibilityIdentifier("service-return-to-list")
                 }
             }
             if needsRefresh && notice != nil && activity == nil {
@@ -123,7 +135,7 @@ struct ServiceEventsView: View {
     @ViewBuilder
     private var historySection: some View {
         let history = completedEvents
-        VehicleHeading(title: "היסטוריית טיפולים")
+        ServiceSectionTitle(title: "היסטוריית טיפולים", count: history.count)
         if history.isEmpty {
             VehicleCard {
                 if activity == .loading || (needsRefresh && notice == nil) {
@@ -133,8 +145,13 @@ struct ServiceEventsView: View {
                           systemImage: "exclamationmark.circle")
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("טיפולים שהסתיימו יופיעו כאן.")
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        VehicleIcon(name: "clock.arrow.circlepath")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("עדיין אין טיפולים שהסתיימו").font(.subheadline.weight(.semibold))
+                            Text("לאחר רישום יציאה, הטיפול יופיע כאן.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
                 }
             }
         } else {
@@ -144,17 +161,19 @@ struct ServiceEventsView: View {
             }
             if !needsRefresh && activity == nil {
                 ShareLink(
-                item: TreatmentHistoryExport(events: history),
-                preview: SharePreview("היסטוריית טיפולים", image: Image(systemName: "tablecells"))
+                    item: TreatmentHistoryExport(events: history),
+                    preview: SharePreview("היסטוריית טיפולים", image: Image(systemName: "tablecells"))
                 ) {
-                Label("ייצוא היסטוריית טיפולים ל־Excel", systemImage: "square.and.arrow.up")
+                    Label("ייצוא היסטוריית טיפולים ל־Excel", systemImage: "square.and.arrow.up")
+                        .font(.subheadline.weight(.semibold))
                 }
+                .buttonStyle(.bordered)
                 .accessibilityIdentifier("driver-treatment-history-export")
             }
             ForEach(history) { event in
                 VehicleCard {
-                ServiceHistoryRow(event: event, repository: repository,
-                                  photoVersion: photoVersions[event.id, default: 0])
+                    ServiceHistoryRow(event: event, repository: repository,
+                                      photoVersion: photoVersions[event.id, default: 0])
                 }
             }
         }
@@ -180,6 +199,7 @@ struct ServiceEventsView: View {
                         ForEach(ServiceKind.allCases) { kind in Text(kind.title).tag(kind) }
                     }
                     .pickerStyle(.menu)
+                    .accessibilityIdentifier("service-kind")
                 }
                 VehicleField(title: "מספר לוחית רישוי") {
                     TextField("מספר לוחית רישוי", text: $plate)
@@ -201,6 +221,9 @@ struct ServiceEventsView: View {
             .disabled(arrivalAttempt != nil)
             ServicePhotoCapture(photos: $draftPhotos, requestInProgress: $readingPhoto,
                                 controlsDisabled: activity != nil || arrivalAttempt != nil)
+            if !needsRefresh, let notice {
+                VehicleNoticeRow(notice: notice).accessibilityIdentifier("service-feedback")
+            }
             if activity == .arrival {
                 ProgressView("שומר הגעה…")
             } else {
@@ -208,15 +231,20 @@ struct ServiceEventsView: View {
                     .accessibilityIdentifier("service-record-arrival")
                     .disabled(needsRefresh || activity != nil || readingPhoto)
             }
-            Button("סגירת הטופס") {
-                focusedField = nil
-                showingArrival = false
-            }
-                .font(.subheadline).disabled(readingPhoto || arrivalAttempt != nil)
+            Button("סגירת הטופס") { setArrivalForm(false) }
+                .font(.subheadline)
+                .disabled(readingPhoto || arrivalAttempt != nil)
             Text("אפשר לרשום אירוע גם כשאין משמרת פתוחה.")
                 .font(.footnote).foregroundStyle(.secondary)
         }
         .disabled(activity != nil)
+    }
+
+    private func setArrivalForm(_ visible: Bool) {
+        focusedField = nil
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            showingArrival = visible
+        }
     }
 
     private func pendingPhotoSection(_ pending: PendingPhotoUpload) -> some View {
@@ -225,8 +253,9 @@ struct ServiceEventsView: View {
             if isSavingArrival {
                 ProgressView("מעלה את התמונות לאירוע…")
             } else {
-                Text("האירוע נשמר. \(pending.remaining.count) תמונות עדיין לא אושרו בשרת.")
-                    .font(.subheadline)
+                Label("האירוע נשמר. \(pending.remaining.count) תמונות עדיין לא אושרו בשרת.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.medium))
                 Text("אפשר לנסות שוב כל עוד המסך פתוח. ניסיון חוזר לא יוצר אירוע נוסף.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -235,6 +264,7 @@ struct ServiceEventsView: View {
                 } label: {
                     Label("ניסיון חוזר להעלאת תמונות", systemImage: "arrow.clockwise")
                 }
+                .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("service-photo-retry")
                 .disabled(activity != nil)
                 Button("המשך ללא התמונות שלא נשמרו", role: .destructive) { discardPhotos = .remain }
@@ -253,7 +283,9 @@ struct ServiceEventsView: View {
             onStage: { stage in
                 Task {
                     await perform(.stage(event.id)) {
-                        try await repository.updateServiceEvent(event, to: stage)
+                        try await VehicleDeadline.run(after: .seconds(15)) {
+                            try await repository.updateServiceEvent(event, to: stage)
+                        }
                         notice = .init(message: "העדכון נשמר.", style: .success)
                         await reloadAfterWrite(eventID: event.id)
                     }
@@ -397,6 +429,35 @@ struct ServiceEventsView: View {
     }
 }
 
+private struct ServiceSectionTitle: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack {
+            VehicleHeading(title: title)
+            Text(count.formatted())
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(VehicleTheme.surface, in: Capsule())
+                .accessibilityLabel("\(count) אירועים")
+        }
+    }
+}
+
+private extension ServiceKind {
+    var symbol: String {
+        switch self {
+        case .garage: "wrench.and.screwdriver"
+        case .wash: "drop"
+        case .tires: "circle.circle"
+        case .fuelDevice: "fuelpump"
+        case .other: "ellipsis"
+        }
+    }
+}
+
 private struct ServiceEventCard: View {
     let event: ServiceEvent
     let repository: any ServiceEventsRepository
@@ -426,6 +487,7 @@ private struct ServiceEventCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .top, spacing: 12) {
+                VehicleIcon(name: event.kind.symbol)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(event.kind.title).font(.headline)
                     Text("\(event.place) · רכב \(event.plate)")
@@ -436,7 +498,9 @@ private struct ServiceEventCard: View {
                         Image(systemName: event.stage == .departed ? "checkmark.circle.fill" : "clock.fill")
                             .foregroundStyle(event.stage == .departed ? Color.green : Color.accentColor)
                     }
-                    .font(.subheadline.weight(.semibold))
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                    .background(VehicleTheme.canvas, in: Capsule())
                 }
                 Spacer(minLength: 0)
                 TreatmentPhotoBadge(event: event, repository: repository, version: photoVersion)
@@ -480,15 +544,18 @@ private struct ServiceHistoryRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
             } label: {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(event.kind.title).font(.headline).foregroundStyle(.primary)
-                    Text("\(event.place) · רכב \(event.plate)")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    if let departedAt = event.departedAt {
-                        Text(VehicleTheme.date(departedAt, date: .numeric, time: .shortened))
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Text("מועד סיום לא תועד").font(.footnote).foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 10) {
+                    VehicleIcon(name: event.kind.symbol)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(event.kind.title).font(.headline).foregroundStyle(.primary)
+                        Text("\(event.place) · רכב \(event.plate)")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        if let departedAt = event.departedAt {
+                            Text(VehicleTheme.date(departedAt, date: .numeric, time: .shortened))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text("מועד סיום לא תועד").font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.vertical, 3)
@@ -508,24 +575,32 @@ private struct ServiceEventDetails: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if !event.note.isEmpty { Text(event.note).font(.subheadline) }
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(milestones.indices, id: \.self) { index in
                 let milestone = milestones[index]
-                if let date = milestone.date {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(milestone.stage.title).font(.subheadline)
-                            Text(date, format: .dateTime.day().month().year().hour().minute())
-                                .font(.footnote).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                HStack(alignment: .top, spacing: 9) {
+                    Image(systemName: milestone.date == nil ? "circle" : "checkmark.circle.fill")
+                        .foregroundStyle(milestone.date == nil ? Color.secondary : Color.accentColor)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(milestone.stage.title).font(.subheadline.weight(.medium))
+                        Text(milestone.date.map { VehicleTheme.date($0, date: .numeric, time: .shortened) } ?? "לא תועד")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
-                    .accessibilityElement(children: .combine)
                 }
+                .accessibilityElement(children: .combine)
+            }
+            if !event.note.isEmpty {
+                Text(event.note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(VehicleTheme.canvas, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 

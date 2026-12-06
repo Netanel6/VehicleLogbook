@@ -6,14 +6,14 @@ import Foundation
 import OSLog
 import StarterCore
 
-struct ActiveShift {
+struct ActiveShift: Sendable {
     let id: String
     let plate: String
     let startKm: Int
     let openedAt: Date?
 }
 
-struct DriverShiftHistoryEntry: Identifiable {
+struct DriverShiftHistoryEntry: Identifiable, Sendable {
     let id: String
     let plate: String
     let startKm: Int

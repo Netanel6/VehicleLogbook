@@ -4,14 +4,15 @@ import UIKit
 /// Shared driver-facing style. Semantic surfaces follow the system appearance;
 /// the navy header keeps its contrast in either mode.
 enum VehicleTheme {
-    static let blue = Color(red: 0.05, green: 0.28, blue: 0.86)
-    static let ink = Color(red: 0.04, green: 0.09, blue: 0.24)
+    static let blue = Color(red: 0.14, green: 0.30, blue: 0.80)
+    static let ink = Color(red: 0.047, green: 0.137, blue: 0.267)
     static let canvas = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.06, green: 0.08, blue: 0.13, alpha: 1)
-            : UIColor(red: 0.95, green: 0.96, blue: 0.99, alpha: 1)
+            : UIColor(red: 0.97, green: 0.975, blue: 0.989, alpha: 1)
     })
     static let surface = Color(uiColor: .secondarySystemGroupedBackground)
+    static let heroEnd = Color(red: 0.098, green: 0.271, blue: 0.467)
     static let outline = Color(uiColor: .separator).opacity(0.38)
 
     static func date(_ value: Date, date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> String {
@@ -102,30 +103,29 @@ struct VehicleHero<Content: View>: View {
         .foregroundStyle(.white)
         .padding(19)
         .padding(.bottom, 7)
-        .background {
-            LinearGradient(colors: [VehicleTheme.ink, Color(red: 0.08, green: 0.19, blue: 0.42)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-                .overlay(alignment: .bottom) {
-                    VehicleLane().stroke(VehicleTheme.blue, style: StrokeStyle(lineWidth: 18, lineCap: .round))
-                        .overlay(VehicleLane().stroke(.white.opacity(0.75),
-                                                     style: StrokeStyle(lineWidth: 1.5, dash: [8, 6])))
-                        .frame(height: 32)
-                        .opacity(0.53)
-                        .accessibilityHidden(true)
-                }
-        }
+        .background { VehicleHeroBackdrop() }
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .overlay { VehicleKeyboardBackdrop() }
     }
 }
 
-private struct VehicleLane: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: -12, y: rect.height * 0.63))
-        path.addQuadCurve(to: CGPoint(x: rect.width * 0.55, y: rect.height + 12),
-                          control: CGPoint(x: rect.width * 0.18, y: -20))
-        return path
+struct VehicleHeroBackdrop: View {
+    var body: some View {
+        LinearGradient(colors: [VehicleTheme.ink, VehicleTheme.heroEnd],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.20)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 52)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Circle()
+                    .strokeBorder(.white.opacity(0.10), lineWidth: 1)
+                    .frame(width: 140, height: 140)
+                    .offset(x: 45, y: 70)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -164,12 +164,17 @@ struct VehicleIcon: View {
 struct VehicleShortcut: View {
     let title: String
     let icon: String
+    var subtitle: String? = nil
 
     var body: some View {
         VehicleCard {
             VehicleIcon(name: icon)
             Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

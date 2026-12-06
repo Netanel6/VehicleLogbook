@@ -43,10 +43,13 @@ silently become demo results. There is no production backend or authentication c
 
 The app opens the driver shift flow, with Firebase Auth and Firestore behind a repository.
 It does not fall back to demo data. The driver home shows the current shift above
-the service and history shortcuts. Opening or ending a shift expands its local form;
-tapping the active shift itself still opens the history. Service lists and shift
-history use compact cards with details on demand. The history period filter applies
-to the view only; Excel exports all already-loaded shifts.
+the service and history shortcuts. The native tab bar keeps home, service, history and
+settings reachable. Opening or ending a shift shows a focused sheet; tapping the active
+shift still opens the history. The live elapsed time uses its acknowledged opening timestamp
+and does not require polling. Previous/active shift details reflect the signed-in driver;
+the app never invents vehicle information. The history overview summarizes completed
+time and recorded distance for the selected period. Excel exports all already-loaded
+shifts, regardless of the view filter.
 After sign-in or session restore, a driver without a saved display name is asked
 to set it once. The driver home greets named users using Israel local time; the
 same name appears beside their shifts in the admin. Profile reads do not rely on
@@ -64,7 +67,8 @@ enters a valid closing reading. The app does not send the exported file automati
 
 ## Work hours and reminders
 
-In the driver home, open **שעות עבודה** and enable local shift reminders. The app
+Open **הגדרות → שעות עבודה** to control local shift reminders. Its notification
+preview is illustrative and does not schedule an alert. The app
 requests iOS notification permission only when enabled. Debug builds default to
 8 minutes and allow 1–24 minutes; Release defaults to 8 hours and allows 1–24 hours.
 The two build types use separate settings. Snooze defaults to 15 minutes and is
@@ -82,6 +86,11 @@ location to notes. Dismissal and Return never silently submit a form; multiline
 notes retain their newline key.
 
 ## Read and retry behavior
+
+The app bounds waits for shift writes, history loads and service milestone writes.
+After a shift write is unconfirmed, refresh before retrying; the Firebase active-shift
+transaction remains the source of truth. A confirmed shift change invalidates the
+loaded history, so returning to that tab refreshes it once without polling.
 
 The vehicle driver home, shift history and service events show the navigation
 bar refresh action only after a server failure. There is no pull-to-refresh
