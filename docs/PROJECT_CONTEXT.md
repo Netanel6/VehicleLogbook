@@ -16,7 +16,9 @@ workbooks, and supports configurable local shift reminders.
 driver enters the plate, service category, and place, then records arrival and,
 when applicable, handover, pickup, and departure. The app can attach optional
 front, right, rear, and left photos. Firebase confirms the event independently of
-the photos.
+the photos. Arrival and departure odometers are optional; equal readings are
+valid. Drivers can correct the service type, place, note and mileage on their
+own records, without altering the vehicle, driver, photos or recorded stages.
 
 **Administration.** The web workspace groups open shifts by plate, filters
 recent closures and service visits, and queries a vehicle's exact plate across

@@ -64,30 +64,40 @@ service cloud.firestore {
         && get(active(request.auth.uid)).data.shiftId == id
         && !existsAfter(active(request.auth.uid));
     }
+    function serviceMileage(data) {
+      return (!('arrivalKm' in data) || odometer(data.arrivalKm))
+        && (!('departureKm' in data) || (data.stage == 'departed' && odometer(data.departureKm)))
+        && (!('arrivalKm' in data) || !('departureKm' in data) || data.departureKm >= data.arrivalKm);
+    }
+    function serviceDetails(data) {
+      return data.kind in ['garage','wash','tires','fuelDevice','other']
+        && data.place is string && data.place.size() > 0 && data.place.size() <= 120
+        && data.place.matches('.*[^ ].*') && note(data.note) && serviceMileage(data);
+    }
     function serviceStep(from, to, timeField) {
       let before = resource.data;
       let after = request.resource.data;
       return before.stage == from && after.stage == to
-        && after.diff(before).affectedKeys().hasOnly(['stage', timeField])
+        && after.diff(before).affectedKeys().hasOnly(to == 'departed' ? ['stage', timeField, 'departureKm'] : ['stage', timeField])
+        && serviceMileage(after)
         && after[timeField] == request.time;
     }
     match /serviceEvents/{id} {
       allow get, list: if role('admin') || driver(resource.data.driverId);
       allow create: if driver(request.resource.data.driverId)
         && id.matches('[A-Za-z0-9]{20}')
-        && request.resource.data.keys().hasOnly(['driverId','plate','kind','place','note','stage','arrivedAt'])
+        && request.resource.data.keys().hasOnly(['driverId','plate','kind','place','note','stage','arrivedAt','arrivalKm'])
         && request.resource.data.plate is string && request.resource.data.plate.matches('[0-9]{7,8}')
-        && request.resource.data.kind in ['garage','wash','tires','fuelDevice','other']
-        && request.resource.data.place is string
-        && request.resource.data.place.size() > 0 && request.resource.data.place.size() <= 120
-        && request.resource.data.place.matches('.*[^ ].*')
-        && note(request.resource.data.note) && request.resource.data.stage == 'arrived'
+        && serviceDetails(request.resource.data) && request.resource.data.stage == 'arrived'
         && request.resource.data.arrivedAt == request.time;
       allow update: if driver(resource.data.driverId)
         && (serviceStep('arrived', 'handedOver', 'handedOverAt')
           || serviceStep('handedOver', 'pickedUp', 'pickedUpAt')
           || serviceStep('arrived', 'departed', 'departedAt')
-          || serviceStep('pickedUp', 'departed', 'departedAt'));
+          || serviceStep('pickedUp', 'departed', 'departedAt')
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+              ['kind','place','note','arrivalKm','departureKm'])
+            && serviceDetails(request.resource.data)));
     }
   }
 }
