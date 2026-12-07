@@ -8,30 +8,30 @@ When several people use the same vehicles, shift times, odometer readings, and s
 
 ## Screenshots
 
-The app and dashboard use Hebrew interfaces. The screenshots show synthetic records.
+The iPhone app and web admin use Hebrew interfaces. The screenshots show demo data. Select any image to see it at full size.
 
 ### iPhone driver app
 
-These captures show the [iOS redesign under review](https://github.com/Netanel6/VehicleLogbook/tree/feature/ios-figma-vehiclelogbook), recorded on an iPhone simulator.
+| **Active shift** | **Service events** | **Shift history** |
+| :---: | :---: | :---: |
+| <a href="docs/screenshots/VehicleLogbook-01-Active-shift%281%29.png"><img src="docs/screenshots/VehicleLogbook-01-Active-shift%281%29.png" width="220" alt="iPhone home showing an active shift"></a> | <a href="docs/screenshots/VehicleLogbook-02-Service-events%281%29.png"><img src="docs/screenshots/VehicleLogbook-02-Service-events%281%29.png" width="220" alt="iPhone list of recent service events"></a> | <a href="docs/screenshots/VehicleLogbook-03-Shift-history%281%29.png"><img src="docs/screenshots/VehicleLogbook-03-Shift-history%281%29.png" width="220" alt="iPhone history showing the opening and closing odometer readings"></a> |
 
-| Active shift | Shift history | Service events |
-| --- | --- | --- |
-| [![iPhone driver home with an active shift](docs/screenshots/ios-active-shift.png)](docs/screenshots/ios-active-shift.png) | [![iPhone shift history with a completed shift and distance](docs/screenshots/ios-shift-history.png)](docs/screenshots/ios-shift-history.png) | [![iPhone service events and the action to record a visit](docs/screenshots/ios-service-events.png)](docs/screenshots/ios-service-events.png) |
+| **Settings** | **New service event** |
+| :---: | :---: |
+| <a href="docs/screenshots/VehicleLogbook-04-Settings.png"><img src="docs/screenshots/VehicleLogbook-04-Settings.png" width="220" alt="iPhone settings with shift reminder controls"></a> | <a href="docs/screenshots/VehicleLogbook-05-New-service-event.png"><img src="docs/screenshots/VehicleLogbook-05-New-service-event.png" width="220" alt="iPhone service event form with vehicle photo slots"></a> |
 
 ### Web administration
 
-The dashboard views below were rendered in Chromium from the application components with synthetic records.
-
-| Shift workspace | Service events |
-| --- | --- |
-| [![Admin dashboard with open shifts and recent closures](docs/screenshots/admin-shifts.png)](docs/screenshots/admin-shifts.png) | [![Admin dashboard with service milestones](docs/screenshots/admin-service-events.png)](docs/screenshots/admin-service-events.png) |
+| **Shift workspace** | **Service events** |
+| :---: | :---: |
+| <a href="docs/screenshots/admin-shifts.png"><img src="docs/screenshots/admin-shifts.png" width="440" alt="Web admin dashboard with open shifts and recent closures"></a> | <a href="docs/screenshots/admin-service-events.png"><img src="docs/screenshots/admin-service-events.png" width="440" alt="Web admin dashboard with recorded service milestones"></a> |
 
 ## What it does
 
 | iPhone driver app | Web administration |
 | --- | --- |
 | Open or close a shift with a license plate, odometer reading, and optional notes. Each driver can have one open shift. | Monitor open shifts grouped by plate, flag overlapping records, and filter recent closed shifts by driver, plate, or date. |
-| Record a service visit independently of a shift. Log arrival, handover, pickup, and departure as applicable, with optional photos of the vehicle. | Review recent service events and their milestones. View photos when Firebase Storage is configured and the user has access. |
+| Record a service visit independently of a shift. Log arrival, handover, pickup, and departure as applicable, with optional photos of the vehicle. Add arrival and departure odometer readings and edit your own events. | Review recent service events and their milestones. View photos when Firebase Storage is configured and the user has access. |
 | Review personal shift and service history, share Excel workbooks, and set local reminders for an open shift. | Search the timeline for an exact license plate across shifts and service events. Download that timeline as CSV or Excel. |
 
 History and exports use Israel local time (`Asia/Jerusalem`), including daylight-saving changes. Distance is calculated from the opening and closing odometer readings.
@@ -46,6 +46,11 @@ History and exports use Israel local time (`Asia/Jerusalem`), including daylight
 | [GitHub Actions](.github/workflows/) | Independent validation for the iOS and web apps. Each app has its own dependencies and build commands. |
 
 Opening and closing a shift use Firestore transactions to update the shift and its active pointer together. Service milestones are recorded individually with server timestamps. The service record is saved before photo uploads, so drivers can report a visit without photos and, while the form remains open, retry an upload without creating another event.
+
+### Project diagrams
+
+- [User flow](docs/screenshots/VehicleLogbook-User-Flow.png): how drivers log shifts and service events, and how admins review them.
+- [Architecture](docs/screenshots/VehicleLogbook-Architecture%20%281%29.png): how the iPhone app, web dashboard, and Firebase fit together.
 
 ## Run locally
 
