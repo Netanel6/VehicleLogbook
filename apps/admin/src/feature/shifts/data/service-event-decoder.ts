@@ -19,6 +19,18 @@ function optionalDate(value: unknown): Date | null {
   return value.toDate();
 }
 
+function optionalMileage(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 0 ||
+    value > 9_999_999
+  )
+    throw new Error('Invalid service mileage.');
+  return value;
+}
+
 export function decodeServiceEvent(
   id: string,
   value: Record<string, unknown>,
@@ -48,6 +60,13 @@ export function decodeServiceEvent(
       departedAt &&
       Boolean(handedOverAt) === Boolean(pickedUpAt));
   if (!datesAgree) throw new Error('Invalid service progression.');
+  const arrivalKm = optionalMileage(value.arrivalKm);
+  const departureKm = optionalMileage(value.departureKm);
+  if (
+    departureKm !== undefined &&
+    (stage !== 'departed' || departureKm < (arrivalKm ?? 0))
+  )
+    throw new Error('Invalid service mileage progression.');
   return {
     id,
     ...(typeof driverId === 'string' ? { driverId } : {}),
@@ -60,5 +79,7 @@ export function decodeServiceEvent(
     handedOverAt,
     pickedUpAt,
     departedAt,
+    ...(arrivalKm === undefined ? {} : { arrivalKm }),
+    ...(departureKm === undefined ? {} : { departureKm }),
   };
 }

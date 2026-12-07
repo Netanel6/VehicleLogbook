@@ -9,6 +9,7 @@ import {
   collection,
   connectFirestoreEmulator,
   deleteDoc,
+  deleteField,
   doc,
   getDocFromServer,
   getFirestore,
@@ -144,10 +145,61 @@ try {
   await denial(deleteDoc(record));
 
   const quick = doc(collection(driver.db, 'serviceEvents'));
-  await setDoc(quick, { ...initial, kind: 'wash' });
+  await denial(setDoc(quick, { ...initial, arrivalKm: -1 }));
+  await denial(setDoc(quick, { ...initial, arrivalKm: 10.5 }));
+  await denial(setDoc(quick, { ...initial, departureKm: 72000 }));
+  await setDoc(quick, { ...initial, kind: 'wash', arrivalKm: 72000 });
+  const quickAdmin = doc(admin.db, 'serviceEvents', quick.id);
+  await denial(updateDoc(quick, { departureKm: 72000 }));
+  await denial(
+    updateDoc(quick, {
+      stage: 'departed',
+      departedAt: serverTimestamp(),
+      departureKm: 71999,
+    }),
+  );
+  await denial(updateDoc(quick, { place: '  ' }));
+  await denial(updateDoc(quickAdmin, { note: 'Admin cannot edit.' }));
+  await denial(
+    updateDoc(doc(other.db, 'serviceEvents', quick.id), {
+      note: 'Other cannot edit.',
+    }),
+  );
+  await denial(
+    updateDoc(quick, {
+      note: 'No new timestamp.',
+      arrivedAt: serverTimestamp(),
+    }),
+  );
+  await updateDoc(quick, {
+    place: 'Updated service location',
+    note: 'Notes corrected',
+    arrivalKm: 72001,
+  });
+  await updateDoc(quick, {
+    stage: 'departed',
+    departedAt: serverTimestamp(),
+    departureKm: 72001,
+  });
+  const equal = (await getDocFromServer(quickAdmin)).data();
+  assert.equal(equal.departureKm, equal.arrivalKm);
+  await denial(updateDoc(quick, { arrivalKm: 72002 }));
+  await updateDoc(quick, { kind: 'tires', departureKm: 72006 });
+  const changed = (await getDocFromServer(quickAdmin)).data();
+  assert.equal(changed.kind, 'tires');
+  assert.equal(changed.departureKm, 72006);
+  assert.equal(changed.arrivedAt.toMillis(), equal.arrivedAt.toMillis());
+  assert.equal(changed.departedAt.toMillis(), equal.departedAt.toMillis());
+  await updateDoc(quick, { departureKm: deleteField() });
+  assert.equal(
+    (await getDocFromServer(quickAdmin)).data().departureKm,
+    undefined,
+  );
+  const withoutMileage = doc(collection(driver.db, 'serviceEvents'));
+  await setDoc(withoutMileage, { ...initial, kind: 'wash' });
   await transition(
-    quick,
-    doc(admin.db, 'serviceEvents', quick.id),
+    withoutMileage,
+    doc(admin.db, 'serviceEvents', withoutMileage.id),
     'departed',
     'departedAt',
   );

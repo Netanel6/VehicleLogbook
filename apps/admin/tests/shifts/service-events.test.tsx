@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import { Timestamp } from 'firebase/firestore';
 import { describe, expect, it } from 'vitest';
 import { decodeServiceEvent } from '@/feature/shifts/data/service-event-decoder';
+import { vehicleHistory } from '@/feature/shifts/domain/VehicleHistory';
+import { vehicleHistoryCsv } from '@/feature/shifts/domain/VehicleHistoryCsv';
 import { ServiceEventsPanel } from '@/feature/shifts/presentation/ServiceEventsPanel';
 
 const date = (minute: number) =>
@@ -38,6 +40,46 @@ describe('service events', () => {
     ).toEqual(
       [15, 20, 30, 35].map((minute) => date(minute).toDate().toISOString()),
     );
+  });
+
+  it('displays and exports equal optional mileage with the correct milestones', () => {
+    const event = decodeServiceEvent('test', {
+      ...fixture,
+      stage: 'departed',
+      departedAt: date(35),
+      arrivalKm: 72000,
+      departureKm: 72000,
+    });
+    render(
+      <ServiceEventsPanel
+        state={{ mode: 'ready', events: [event], cached: false }}
+      />,
+    );
+    expect(screen.getAllByText('· 72,000 ק״מ')).toHaveLength(2);
+    const history = vehicleHistory(event.plate, [], [event]);
+    expect(history.map(({ type, km }) => [type, km])).toEqual([
+      ['departed', 72000],
+      ['arrived', 72000],
+    ]);
+    expect(
+      vehicleHistoryCsv(event.plate, history).match(/"72000"/g),
+    ).toHaveLength(2);
+    expect(() =>
+      decodeServiceEvent('test', {
+        ...fixture,
+        arrivalKm: 72000,
+        departureKm: 72000,
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServiceEvent('test', {
+        ...fixture,
+        stage: 'departed',
+        departedAt: date(35),
+        arrivalKm: 72000,
+        departureKm: 71999,
+      }),
+    ).toThrow();
   });
 
   it('accepts departure without handover but rejects inconsistent progression and data', () => {

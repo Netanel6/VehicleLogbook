@@ -336,7 +336,8 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
             id: item.documentID, plate: plate, kind: kind, place: place, note: note, stage: stage,
             arrivedAt: arrived.dateValue(), handedOverAt: (row["handedOverAt"] as? Timestamp)?.dateValue(),
             pickedUpAt: (row["pickedUpAt"] as? Timestamp)?.dateValue(),
-            departedAt: (row["departedAt"] as? Timestamp)?.dateValue()
+            departedAt: (row["departedAt"] as? Timestamp)?.dateValue(),
+            arrivalKm: row["arrivalKm"] as? Int, departureKm: row["departureKm"] as? Int
         )
     }
 
@@ -349,11 +350,13 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
         let driverID = user.uid
         do {
             _ = try await db.runTransaction { @Sendable transaction, _ in
-                transaction.setData([
+                var fields: [String: Any] = [
                     "driverId": driverID, "plate": draft.plate, "kind": draft.kind.rawValue,
                     "place": draft.place, "note": draft.note, "stage": ServiceStage.arrived.rawValue,
                     "arrivedAt": FieldValue.serverTimestamp()
-                ], forDocument: row)
+                ]
+                if let km = draft.arrivalKm { fields["arrivalKm"] = km }
+                transaction.setData(fields, forDocument: row)
                 return nil
             }
         } catch {
@@ -462,8 +465,11 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
         return (user, photoStorage.reference().child("serviceEventPhotos").child(user.uid).child(eventID))
     }
 
-    func updateServiceEvent(_ event: ServiceEvent, to stage: ServiceStage) async throws {
+    func updateServiceEvent(_ event: ServiceEvent, to stage: ServiceStage, departureKm: Int?) async throws {
         guard event.stage.next.contains(stage) else { throw ServiceEventError.changed }
+        guard (stage == .departed || departureKm == nil),
+              ServiceMileage.valid(arrival: event.arrivalKm, departure: departureKm)
+        else { throw ServiceEventError.invalidMileage }
         let user = try uid()
         let row = db.collection("serviceEvents").document(event.id)
         let previous = event.stage.rawValue
@@ -471,10 +477,42 @@ extension FirebaseShiftDriver: ServiceEventsRepository {
             do {
                 let existing = try transaction.getDocument(row)
                 guard existing.data()?["driverId"] as? String == user,
-                      existing.data()?["stage"] as? String == previous else { throw ServiceEventError.changed }
-                transaction.updateData([
+                      existing.data()?["stage"] as? String == previous,
+                      existing.data()?["arrivalKm"] as? Int == event.arrivalKm else { throw ServiceEventError.changed }
+                var fields: [String: Any] = [
                     "stage": stage.rawValue, stage.timestampField: FieldValue.serverTimestamp()
-                ], forDocument: row)
+                ]
+                if let departureKm { fields["departureKm"] = departureKm }
+                transaction.updateData(fields, forDocument: row)
+                return nil
+            } catch let cause {
+                error?.pointee = cause as NSError
+                return nil
+            }
+        }
+    }
+    func editServiceEvent(_ event: ServiceEvent, details: ServiceDraft, departureKm: Int?) async throws {
+        guard event.plate == details.plate else { throw ServiceEventError.changed }
+        guard (event.stage == .departed || departureKm == nil),
+              ServiceMileage.valid(arrival: details.arrivalKm, departure: departureKm)
+        else { throw ServiceEventError.invalidMileage }
+        let user = try uid()
+        let row = db.collection("serviceEvents").document(event.id)
+        _ = try await db.runTransaction { @Sendable transaction, error in
+            do {
+                let snapshot = try transaction.getDocument(row)
+                guard let data = snapshot.data(), data["driverId"] as? String == user,
+                      data["stage"] as? String == event.stage.rawValue,
+                      data["plate"] as? String == event.plate, data["kind"] as? String == event.kind.rawValue,
+                      data["place"] as? String == event.place, data["note"] as? String == event.note,
+                      data["arrivalKm"] as? Int == event.arrivalKm, data["departureKm"] as? Int == event.departureKm
+                else { throw ServiceEventError.changed }
+                var fields: [String: Any] = ["kind": details.kind.rawValue, "place": details.place, "note": details.note]
+                if let km = details.arrivalKm { fields["arrivalKm"] = km }
+                else if event.arrivalKm != nil { fields["arrivalKm"] = FieldValue.delete() }
+                if let departureKm { fields["departureKm"] = departureKm }
+                else if event.departureKm != nil { fields["departureKm"] = FieldValue.delete() }
+                transaction.updateData(fields, forDocument: row)
                 return nil
             } catch let cause {
                 error?.pointee = cause as NSError

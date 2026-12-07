@@ -77,7 +77,7 @@ export function vehicleHistoryCsv(
       labels[entry.type],
       service ? kinds[entry.kind] : '',
       service ? safeText(entry.place) : '',
-      !service && entry.km !== null ? String(entry.km) : '',
+      entry.km == null ? '' : String(entry.km),
       entry.type === 'shiftClosed' && entry.distanceKm !== undefined
         ? String(entry.distanceKm)
         : '',
