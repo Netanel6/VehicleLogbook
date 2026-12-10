@@ -35,8 +35,15 @@ struct ServicePhotoCapture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("תמונות הרכב (לא חובה)").font(.subheadline.weight(.semibold))
-            Text("אפשר לצלם עד ארבעה צדדים.")
+            HStack {
+                Text("תמונות הרכב (לא חובה)").font(.subheadline.weight(.semibold))
+                Spacer(minLength: 4)
+                Text("\(photos.count) / 4")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("\(photos.count) מתוך 4 תמונות")
+            }
+            Text("בחר צד כדי לצלם.")
                 .font(.caption).foregroundStyle(.secondary)
             LazyVGrid(columns: columns, spacing: 10) {
                 ForEach([ServicePhotoSide.front, .right, .left, .rear], id: \.self) { side in
@@ -127,17 +134,31 @@ struct ServicePhotoCapture: View {
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                         .accessibilityHidden(true)
                 } else {
-                    VehicleIcon(name: "camera")
+                    Image(systemName: "camera")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 32, height: 32)
+                        .background(VehicleTheme.blue.opacity(0.11), in: RoundedRectangle(cornerRadius: 10))
+                        .accessibilityHidden(true)
                 }
                 Text(side.captureTitle)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity, minHeight: 72)
+            .frame(maxWidth: .infinity, minHeight: 63)
             .padding(8)
             .background(VehicleTheme.canvas, in: RoundedRectangle(cornerRadius: 13))
             .overlay { RoundedRectangle(cornerRadius: 13).strokeBorder(VehicleTheme.outline) }
+            .overlay(alignment: .topTrailing) {
+                if image != nil {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(Color.green)
+                        .background(VehicleTheme.surface, in: Circle())
+                        .padding(5)
+                        .accessibilityHidden(true)
+                }
+            }
             .contentShape(RoundedRectangle(cornerRadius: 13))
         }
         .buttonStyle(.plain)
