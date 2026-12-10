@@ -1,3 +1,4 @@
+import OSLog
 import StarterCore
 import SwiftUI
 import UIKit
@@ -68,6 +69,10 @@ private struct LicensePlateScanView: View {
                         let next = LicensePlate.suggestion(from: observations.map {
                             .init(text: $0.text, bounds: $0.bounds)
                         })
+                        if !observations.isEmpty {
+                            let texts = observations.map(\.text).joined(separator: " | ")
+                            PlateScanLog.logger.debug("OCR: \(texts) -> \(next ?? "no candidate")")
+                        }
                         if next != candidate { candidate = next }
                     },
                     onUnavailable: {
@@ -107,9 +112,14 @@ private struct LicensePlateScanView: View {
             .padding()
         }
         .task {
-            guard LiveTextScanner.isSupported else { availability = .unavailable; return }
+            guard LiveTextScanner.isSupported else {
+                PlateScanLog.logger.error("DataScannerViewController is not supported on this device")
+                availability = .unavailable
+                return
+            }
             let camera = await PhotoCamera.requestAvailability()
             guard !Task.isCancelled, !finished else { return }
+            PlateScanLog.logger.debug("Camera availability: \(String(describing: camera), privacy: .public)")
             switch camera {
             case .ready: availability = .ready
             case .unavailable: availability = .unavailable
@@ -127,6 +137,7 @@ private struct LicensePlateScanView: View {
 
     private func complete(_ number: String?) {
         guard !finished else { return }
+        PlateScanLog.logger.debug("Scan finished with \(number == nil ? "manual entry" : "a plate", privacy: .public)")
         finished = true
         finish(number)
     }
