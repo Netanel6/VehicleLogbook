@@ -550,6 +550,7 @@ private struct ServiceEventEditor: View {
             }
         }
         .interactiveDismissDisabled(saving)
+        .environment(\.layoutDirection, .rightToLeft)
     }
 
     private func mileageField(_ title: String, text: Binding<String>, field: EditorField) -> some View {
