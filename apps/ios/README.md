@@ -77,6 +77,23 @@ Closing the shift on this device cancels the reminder. The alert and its buttons
 only affect local notifications, not Firebase. No FCM, APNs key, or server job
 is configured. iOS Focus and notification settings still apply.
 
+## License plate entry
+
+The camera icon is available in the **open shift** and **new service event**
+plate fields. It opens a live scanner. Frame one plate inside the guide; when
+one number is stable, the scanner closes automatically and fills the focused
+field with digits only. Correct the number in the form if needed. Opening the
+scanner or scanning a number does not save the form. Manual typing remains
+available when live scanning is unsupported, camera permission is denied, or no
+number can be read. The scanner does not capture, save, or upload photos.
+Closing a shift or editing an existing service event does not change its vehicle.
+
+For a device smoke test, try both forms on a supported iPhone with disposable
+data. Verify that scanning needs no shutter or confirmation tap, fills digits
+without spaces, and leaves the keyboard focused on the plate. Cover 7- and
+8-digit plates, competing numbers, low light, and manual fallback. Verify that
+only the separate form action saves a record.
+
 ## Keyboard behavior
 
 Driver and service forms use SwiftUI focus. Use **סיום** above the keyboard (also

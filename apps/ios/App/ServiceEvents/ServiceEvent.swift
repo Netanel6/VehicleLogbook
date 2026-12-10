@@ -1,4 +1,5 @@
 import Foundation
+import StarterCore
 
 enum ServiceKind: String, CaseIterable, Identifiable, Sendable {
     case garage, wash, tires, fuelDevice, other
@@ -113,10 +114,8 @@ struct ServiceDraft: Sendable, Equatable {
     }
 
     init?(plate: String, kind: ServiceKind, place: String, note: String, arrivalKm: Int? = nil) {
-        let plate = plate.filter { !$0.isWhitespace && $0 != "-" }
         let place = place.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (7...8).contains(plate.utf8.count),
-              plate.utf8.allSatisfy({ (48...57).contains($0) }),
+        guard let plate = LicensePlate.normalized(plate),
               !place.isEmpty, place.utf16.count <= 120, note.utf16.count <= 500,
               ServiceMileage.valid(arrival: arrivalKm, departure: nil) else { return nil }
         self.plate = plate

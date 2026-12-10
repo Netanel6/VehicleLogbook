@@ -114,8 +114,7 @@ final class ShiftDriverModel {
 
     func start(plate: String, odometer: String, note: String) async {
         guard let repository, state == .ready, !shiftNeedsRefresh, active == nil else { return }
-        let clean = plate.filter { !$0.isWhitespace && $0 != "-" }
-        guard clean.utf8.allSatisfy({ (48...57).contains($0) }), (7...8).contains(clean.count),
+        guard let clean = LicensePlate.normalized(plate),
               let km = Int(odometer), (0...9_999_999).contains(km), note.utf16.count <= 500 else {
             notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מד אוץ תקין והערה עד 500 תווים.", style: .warning)
             return

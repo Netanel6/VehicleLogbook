@@ -7,14 +7,16 @@ isolates each driver's records while giving administrators a cross-vehicle view.
 ## Implemented workflows
 
 **Driver.** The iPhone app handles Email/Password sign-in, a display-name profile,
-and shift opening and closing. A driver enters the license plate and odometer
-reading at each shift boundary, with an optional note. Firebase keeps at most
+and shift opening and closing. The driver enters a license plate when opening
+a shift and an odometer reading at each boundary, with an optional note.
+The plate is read-only once the shift is open. Firebase keeps at most
 one open shift per driver. The app shows personal history, exports Excel
 workbooks, and supports configurable local shift reminders.
 
 **Service.** A driver can record a visit with or without an open shift. The
 driver enters the plate, service category, and place, then records arrival and,
-when applicable, handover, pickup, and departure. The app can attach optional
+when applicable, handover, pickup, and departure. Both editable iOS plate fields
+offer manual entry or live on-device camera OCR with automatic fill and focus. The app can attach optional
 front, right, rear, and left photos. Firebase confirms the event independently of
 the photos. Arrival and departure odometers are optional; equal readings are
 valid. Drivers can correct the service type, place, note and mileage on their
@@ -33,7 +35,6 @@ describes the security rules, local emulator and development configuration.
 
 ## Planned scope
 
-- License-plate OCR as an alternative to manual entry.
 - Historical corrections with an audit trail.
 - Configurable service places and types, receipt attachments, and manually
   emailing selected records to recipients from a managed list.

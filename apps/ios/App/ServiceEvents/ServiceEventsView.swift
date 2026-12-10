@@ -227,11 +227,7 @@ struct ServiceEventsView: View {
                     .pickerStyle(.menu)
                     .accessibilityIdentifier("service-kind")
                 }
-                VehicleField(title: "מספר לוחית רישוי") {
-                    TextField("מספר לוחית רישוי", text: $plate)
-                        .keyboardType(.numberPad)
-                        .focused($focusedField, equals: .plate)
-                }
+                LicensePlateField(plate: $plate, focus: $focusedField, field: .plate)
                 VehicleField(title: "מקום השירות") {
                     TextField("מקום השירות", text: $place)
                         .focused($focusedField, equals: .place)
