@@ -24,6 +24,10 @@ final class LicensePlateTests: XCTestCase {
             XCTAssertEqual(LicensePlate.suggestion(from: [observation(text)]), "5582430", text)
         }
         XCTAssertEqual(LicensePlate.suggestion(from: [observation("123·45—678")]), "12345678")
+        // Look-alike marks OCR may return instead of ASCII punctuation.
+        for text in ["55∶824∶30", "55：824：30", "55․824˚30", "55⋅824・30", "55 - 824 - 30", "55/824/30", "55º824º30"] {
+            XCTAssertEqual(LicensePlate.suggestion(from: [observation(text)]), "5582430", text)
+        }
         // A dropped or misread digit or letter must not become a plate.
         for text in ["55.82°30", "nG.570.CC", "12:30", "10.12.2026"] {
             XCTAssertNil(LicensePlate.suggestion(from: [observation(text)]), text)

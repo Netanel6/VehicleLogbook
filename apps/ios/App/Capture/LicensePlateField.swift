@@ -69,7 +69,12 @@ private struct LicensePlateScanView: View {
                             .init(text: $0.text, bounds: $0.bounds)
                         })
                         if !observations.isEmpty {
-                            let texts = observations.map(\.text).joined(separator: " | ")
+                            let texts = observations.map { observation in
+                                // Show non-ASCII marks as code points so look-alike separators are visible.
+                                observation.text.unicodeScalars.map {
+                                    $0.isASCII ? String($0) : String(format: "<U+%04X>", $0.value)
+                                }.joined()
+                            }.joined(separator: " | ")
                             PlateScanLog.logger.debug("OCR: \(texts) -> \(next ?? "no candidate")")
                         }
                         if next != candidate { candidate = next }
