@@ -129,6 +129,8 @@ struct ShiftDriverView: View {
                 }
             }
             .interactiveDismissDisabled(model.busy)
+            // Presented content does not inherit the app's forced right-to-left layout.
+            .environment(\.layoutDirection, .rightToLeft)
         }
     }
 
@@ -351,7 +353,6 @@ struct ShiftDriverView: View {
                 TextField(kmTitle, text: $km)
                     .keyboardType(.numberPad)
                     .focused($focusedField, equals: .odometer)
-                    .environment(\.layoutDirection, .leftToRight)
                     .accessibilityIdentifier("driver-shift-odometer")
             }
             if let shift = model.active,

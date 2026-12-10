@@ -58,13 +58,18 @@ public enum LicensePlate {
 
     private static func wholePlate(_ input: String) -> String? {
         var text = cleaned(input)
-        for mark in ["‐", "‑", "–", "−"] { text = text.replacingOccurrences(of: mark, with: "-") }
         // A country badge may be delivered in the same OCR item as the digits.
         text = text.replacingOccurrences(of: #"(?i)^(?:ISRAEL|ISR|IL|ישראל)\s*(?=[0-9])"#,
                                          with: "", options: .regularExpression)
         text = text.replacingOccurrences(of: #"(?i)(?<=[0-9])\s*(?:ISRAEL|ISR|IL|ישראל)$"#,
                                          with: "", options: .regularExpression)
         if isASCIINumber(text) { return normalized(text) }
+        // Live OCR reads a plate's dashes as many marks (dots, colons, bullets, degree signs,
+        // Unicode dashes). Treat anything that is not a letter or digit as a group separator;
+        // letters and non-ASCII digits still reject the read below.
+        text = String(String.UnicodeScalarView(text.unicodeScalars.map {
+            $0 != "º" && CharacterSet.alphanumerics.contains($0) ? $0 : "-"
+        }))
         let groups = text.split(whereSeparator: { $0.isWhitespace || $0 == "-" }).map(String.init)
         guard groups.allSatisfy(isASCIINumber) else { return nil }
         let sizes = groups.map(\.count)

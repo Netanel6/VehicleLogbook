@@ -1,3 +1,4 @@
+import OSLog
 import SwiftUI
 import UIKit
 import VisionKit
@@ -76,7 +77,13 @@ struct LiveTextScanner: UIViewControllerRepresentable {
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
             guard !scanner.isScanning else { return }
-            do { try scanner.startScanning() } catch { onUnavailable() }
+            do {
+                try scanner.startScanning()
+                PlateScanLog.logger.debug("Live text scanning started")
+            } catch {
+                PlateScanLog.logger.error("Live text scanning failed to start: \(String(describing: error), privacy: .public)")
+                onUnavailable()
+            }
         }
 
         override func viewDidDisappear(_ animated: Bool) {
@@ -96,6 +103,7 @@ struct LiveTextScanner: UIViewControllerRepresentable {
 
         func dataScanner(_ dataScanner: DataScannerViewController,
                          becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            PlateScanLog.logger.error("Live text scanning became unavailable: \(String(describing: error), privacy: .public)")
             onUnavailable()
         }
 
@@ -112,4 +120,9 @@ struct LiveTextScanner: UIViewControllerRepresentable {
             })
         }
     }
+}
+
+/// Local diagnostics for plate scanning. Transcripts stay private outside an attached debugger.
+enum PlateScanLog {
+    static let logger = Logger(subsystem: "com.netanelamar.vehiclelogbook", category: "PlateScan")
 }
