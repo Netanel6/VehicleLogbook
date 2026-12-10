@@ -3,7 +3,6 @@ import ImageIO
 import PhotosUI
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 /// Capture and preview only; photos stay in memory until the parent saves a treatment.
 struct ServicePhotoCapture: View {
@@ -52,10 +51,15 @@ struct ServicePhotoCapture: View {
         }
         .padding(.vertical, 4)
         .fullScreenCover(item: $camera) { selection in
-            TreatmentCameraController { result in
+            PhotoCamera { result in
                 camera = nil
                 switch result {
-                case .captured(let jpeg): photos[selection.side] = jpeg
+                case .captured(let image):
+                    if let jpeg = TreatmentPhotoJPEG.make(from: image) {
+                        photos[selection.side] = jpeg
+                    } else {
+                        captureError = "לא ניתן להכין את התמונה. אפשר לצלם שוב או להמשיך בלעדיה."
+                    }
                 case .cancelled: break
                 case .failed: captureError = "לא ניתן להכין את התמונה. אפשר לצלם שוב או להמשיך בלעדיה."
                 }
@@ -229,47 +233,6 @@ extension ServicePhotoSide {
         case .right: "צד ימין"
         case .left: "צד שמאל"
         case .rear: "אחורי"
-        }
-    }
-}
-
-private struct TreatmentCameraController: UIViewControllerRepresentable {
-    enum Result {
-        case captured(Data), cancelled, failed
-    }
-
-    let finish: (Result) -> Void
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let controller = UIImagePickerController()
-        controller.sourceType = .camera
-        if UIImagePickerController.isCameraDeviceAvailable(.rear) {
-            controller.cameraDevice = .rear
-        }
-        controller.mediaTypes = [UTType.image.identifier]
-        controller.delegate = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let finish: (Result) -> Void
-
-        init(finish: @escaping (Result) -> Void) { self.finish = finish }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(.cancelled) }
-
-        func imagePickerController(_ picker: UIImagePickerController,
-                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            guard let image = info[.originalImage] as? UIImage,
-                  let jpeg = TreatmentPhotoJPEG.make(from: image) else {
-                finish(.failed)
-                return
-            }
-            finish(.captured(jpeg))
         }
     }
 }

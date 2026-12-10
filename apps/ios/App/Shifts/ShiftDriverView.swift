@@ -264,11 +264,7 @@ struct ShiftDriverView: View {
         let closing = model.active != nil
         return VStack(alignment: .leading, spacing: 12) {
             if !closing {
-                VehicleField(title: "מספר לוחית רישוי") {
-                    TextField("מספר לוחית רישוי", text: $plate)
-                        .keyboardType(.numberPad)
-                        .focused($focusedField, equals: .plate)
-                }
+                LicensePlateField(plate: $plate, focus: $focusedField, field: .plate)
             }
             let kmTitle = closing ? "ק״מ בסיום" : "ק״מ בפתיחה"
             VehicleField(title: kmTitle) {
