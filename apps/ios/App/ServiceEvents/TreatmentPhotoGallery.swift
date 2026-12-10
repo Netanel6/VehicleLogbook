@@ -14,16 +14,6 @@ struct TreatmentPhotoBadge: View {
     @State private var localRetry = 0
     @State private var showingGallery = false
 
-    private var placeholderIcon: String {
-        switch event.kind {
-        case .garage: "wrench.and.screwdriver"
-        case .wash: "drop"
-        case .tires: "circle.circle"
-        case .fuelDevice: "fuelpump"
-        case .other: "car"
-        }
-    }
-
     private var loadKey: String { "\(event.id)/\(version)/\(localRetry)" }
 
     var body: some View {
@@ -62,8 +52,6 @@ struct TreatmentPhotoBadge: View {
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("התמונות לא נטענו. ניסיון מחדש")
-            } else {
-                VehicleIcon(name: placeholderIcon)
             }
         }
         .task(id: loadKey) { await load() }
@@ -117,6 +105,17 @@ private struct TreatmentGallery: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
+                VehicleCard {
+                    HStack(spacing: 10) {
+                        VehicleIcon(name: "photo.stack")
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(event.kind.title).font(.headline)
+                            Text("\(event.place) · רכב \(event.plate)")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal)
                 TabView(selection: $selection) {
                     ForEach(sides) { side in
                         TreatmentPhotoPage(eventID: event.id, side: side, selected: selection == side, repository: repository)

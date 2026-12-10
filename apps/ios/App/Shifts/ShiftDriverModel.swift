@@ -29,6 +29,7 @@ final class ShiftDriverModel {
     private(set) var displayName: String?
     private(set) var profileUnavailable = false
     private(set) var shiftNeedsRefresh = false
+    private(set) var historyRevision = 0
     var canRetryServer: Bool {
         state == .blocked || (state == .ready && (shiftNeedsRefresh || profileUnavailable))
     }
@@ -64,7 +65,9 @@ final class ShiftDriverModel {
 
     func loadShiftHistory() async throws -> [DriverShiftHistoryEntry] {
         guard let repository, state == .ready else { throw DriverError.authorization }
-        return try await repository.shiftHistory()
+        return try await VehicleDeadline.run(after: .seconds(12)) {
+            try await repository.shiftHistory()
+        }
     }
 
     func signIn(email: String, password: String) async {
@@ -121,6 +124,7 @@ final class ShiftDriverModel {
                 try await repository.open(plate: clean, km: km, note: note)
             }
             self.active = shift
+            self.historyRevision += 1
             self.notice = .init(message: "המשמרת נפתחה ונשמרה.", style: .success)
             if shift.openedAt == nil { self.loadOpeningTime(repository, for: shift.id) }
         }
@@ -137,12 +141,15 @@ final class ShiftDriverModel {
                 try await repository.close(active, km: km, note: note)
             }
             self.active = nil
+            self.historyRevision += 1
             self.notice = .init(message: "המשמרת נסגרה והעדכון נשמר.", style: .success)
         }
     }
 
-    private func confirmShiftWrite<Value>(_ operation: () async throws -> Value) async throws -> Value {
-        do { return try await operation() }
+    private func confirmShiftWrite<Value: Sendable>(
+        _ operation: @escaping @MainActor () async throws -> Value
+    ) async throws -> Value {
+        do { return try await VehicleDeadline.run(after: .seconds(15), operation: operation) }
         catch {
             if !(error is CancellationError) && !Task.isCancelled { shiftNeedsRefresh = true }
             throw error
@@ -166,8 +173,11 @@ final class ShiftDriverModel {
 
     private func load(_ repository: any ShiftDriverRepository) async throws {
         do {
-            let shift = try await repository.activeShift()
+            let shift = try await VehicleDeadline.run(after: .seconds(12)) {
+                try await repository.activeShift()
+            }
             try Task.checkCancellation()
+            if active?.id != shift?.id || active?.openedAt != shift?.openedAt { historyRevision += 1 }
             active = shift
             shiftNeedsRefresh = false
             try await loadProfile(repository)

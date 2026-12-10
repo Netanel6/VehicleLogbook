@@ -16,6 +16,7 @@ struct LicensePlateField<Field: Hashable>: View {
                 TextField("מספר לוחית רישוי", text: $plate)
                     .keyboardType(.numberPad)
                     .focused(focus, equals: field)
+                    .environment(\.layoutDirection, .leftToRight)
                     .accessibilityIdentifier("license-plate-input")
                 Button {
                     focus.wrappedValue = nil
