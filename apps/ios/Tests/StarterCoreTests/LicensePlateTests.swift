@@ -18,6 +18,18 @@ final class LicensePlateTests: XCTestCase {
         XCTAssertEqual(LicensePlate.suggestion(from: [observation("00-123-45"), observation("0012345")]), "0012345")
     }
 
+    func testLiveScanAcceptsSeparatorsMisreadByOCR() {
+        // Transcripts captured on device from a 55-824-30 plate.
+        for text in ["55:824•30", "55:824:30", "55.824°30", "55.824•30", "55:824°30"] {
+            XCTAssertEqual(LicensePlate.suggestion(from: [observation(text)]), "5582430", text)
+        }
+        XCTAssertEqual(LicensePlate.suggestion(from: [observation("123·45—678")]), "12345678")
+        // A dropped or misread digit or letter must not become a plate.
+        for text in ["55.82°30", "nG.570.CC", "12:30", "10.12.2026"] {
+            XCTAssertNil(LicensePlate.suggestion(from: [observation(text)]), text)
+        }
+    }
+
     func testLiveScanPairsNearbyGroupsInImageOrder() {
         XCTAssertNil(LicensePlate.suggestion(from: [
             observation("67", x: 68), observation("123-45", x: 4, width: 50),

@@ -58,7 +58,10 @@ public enum LicensePlate {
 
     private static func wholePlate(_ input: String) -> String? {
         var text = cleaned(input)
-        for mark in ["‐", "‑", "–", "−"] { text = text.replacingOccurrences(of: mark, with: "-") }
+        // Live OCR often reads a plate's dash as a dot, colon, bullet or degree sign.
+        for mark in ["‐", "‑", "–", "—", "−", ".", ":", "•", "·", "∙", "°", "º"] {
+            text = text.replacingOccurrences(of: mark, with: "-")
+        }
         // A country badge may be delivered in the same OCR item as the digits.
         text = text.replacingOccurrences(of: #"(?i)^(?:ISRAEL|ISR|IL|ישראל)\s*(?=[0-9])"#,
                                          with: "", options: .regularExpression)
