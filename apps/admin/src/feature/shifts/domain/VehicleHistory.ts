@@ -18,6 +18,7 @@ export type VehicleHistoryEntry =
       type: 'arrived' | 'handedOver' | 'pickedUp' | 'departed';
       kind: ServiceKind;
       place: string;
+      km?: number;
     });
 
 export function vehicleHistory(
@@ -57,12 +58,19 @@ export function vehicleHistory(
     ] as const;
     for (const [stage, at] of stages) {
       if (!at) continue;
+      const km =
+        stage === 'arrived'
+          ? event.arrivalKm
+          : stage === 'departed'
+            ? event.departureKm
+            : undefined;
       entries.push({
         key: `service:${event.id}:${stage}`,
         type: stage,
         at,
         kind: event.kind,
         place: event.place,
+        ...(km === undefined ? {} : { km }),
         note: stage === 'arrived' ? event.note : null,
       });
     }

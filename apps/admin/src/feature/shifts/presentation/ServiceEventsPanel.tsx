@@ -99,10 +99,10 @@ export function ServiceEventsPanel({
             <ul className={styles.rows} aria-label="אירועי שירות">
               {shown.map((event) => {
                 const timeline = [
-                  ['הגעה', event.arrivedAt],
+                  ['הגעה', event.arrivedAt, event.arrivalKm],
                   ['מסירת הרכב', event.handedOverAt],
                   ['קבלת הרכב', event.pickedUpAt],
-                  ['יציאת הרכב', event.departedAt],
+                  ['יציאת הרכב', event.departedAt, event.departureKm],
                 ] as const;
                 return (
                   <li className={styles.row} key={event.id}>
@@ -131,12 +131,18 @@ export function ServiceEventsPanel({
                     )}
                     <dl className={styles.metrics}>
                       {timeline.map(
-                        ([label, at]) =>
+                        ([label, at, km]) =>
                           at && (
                             <div className={styles.metric} key={label}>
                               <dt>{label}</dt>
                               <dd>
                                 <OperationsTime at={at} />
+                                {km !== undefined && (
+                                  <span>
+                                    {' '}
+                                    · {km.toLocaleString('he-IL')} ק״מ
+                                  </span>
+                                )}
                               </dd>
                             </div>
                           ),

@@ -175,9 +175,14 @@ export function VehicleHistoryPanel({
                     <OperationsTime at={entry.at} />
                   </div>
                   {'place' in entry ? (
-                    <p>
-                      {kinds[entry.kind]} · {entry.place}
-                    </p>
+                    <>
+                      <p>
+                        {kinds[entry.kind]} · {entry.place}
+                      </p>
+                      {entry.km !== undefined && (
+                        <p>מד אוץ: {entry.km.toLocaleString('he-IL')} ק״מ</p>
+                      )}
+                    </>
                   ) : (
                     <>
                       {entry.km !== null && (

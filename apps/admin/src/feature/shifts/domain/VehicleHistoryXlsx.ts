@@ -149,7 +149,7 @@ export function vehicleHistoryXlsxRows(
       labels[entry.type],
       service ? kinds[entry.kind] : '',
       place ?? '',
-      service ? '' : (entry.km ?? ''),
+      entry.km ?? '',
       entry.type === 'shiftClosed' ? (entry.distanceKm ?? '') : '',
       entry.note ?? '',
     ];

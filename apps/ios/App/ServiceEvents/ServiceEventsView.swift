@@ -11,6 +11,8 @@ struct ServiceEventsView: View {
     @State private var plate = ""
     @State private var place = ""
     @State private var note = ""
+    @State private var arrivalMileage = ""
+    @State private var presentedEditor: ServiceEditorRequest?
     @State private var activity: Activity?
     @State private var notice: VehicleNotice?
     @State private var needsRefresh = true
@@ -24,7 +26,7 @@ struct ServiceEventsView: View {
     @State private var showingArrival = false
     @FocusState private var focusedField: Field?
 
-    private enum Field: Hashable { case plate, place, note }
+    private enum Field: Hashable { case plate, place, note, arrivalMileage }
 
     private struct ArrivalAttempt {
         let eventID: String
@@ -80,6 +82,28 @@ struct ServiceEventsView: View {
         .id(showingArrival)
         .vehicleKeyboard(isEditing: focusedField != nil) { focusedField = nil }
         .navigationTitle(showingArrival ? "אירוע חדש" : "אירועי שירות")
+        .sheet(item: $presentedEditor) { request in
+            ServiceEventEditor(request: request) { draft, departureKm in
+                guard activity == nil, !needsRefresh else { throw ServiceEventError.changed }
+                activity = .stage(request.event.id)
+                defer { activity = nil }
+                do {
+                    try await VehicleDeadline.run(after: .seconds(15)) {
+                        if let draft {
+                            try await repository.editServiceEvent(request.event, details: draft, departureKm: departureKm)
+                        } else {
+                            try await repository.updateServiceEvent(request.event, to: .departed, departureKm: departureKm)
+                        }
+                    }
+                    notice = .init(message: "העדכון נשמר.", style: .success)
+                    await reloadAfterWrite(eventID: request.event.id)
+                } catch {
+                    needsRefresh = true
+                    notice = .init(message: "לא התקבל אישור לעדכון. רענן את הרשימה לפני ניסיון נוסף.", style: .error)
+                    throw error
+                }
+            }
+        }
         .navigationBarBackButtonHidden(showingArrival || isSavingArrival || pendingPhotos != nil || arrivalAttempt != nil)
         .confirmationDialog("לוותר על התמונות שלא נשמרו?", isPresented: Binding(
             get: { discardPhotos != nil },
@@ -100,7 +124,7 @@ struct ServiceEventsView: View {
                             isPresented: $confirmLeavingUnverifiedArrival, titleVisibility: .visible) {
             Button("חזרה לרשימה", role: .destructive) {
                 arrivalAttempt = nil
-                plate = ""; place = ""; note = ""
+                plate = ""; place = ""; note = ""; arrivalMileage = ""
                 draftPhotos = [:]
                 // An abandoned ambiguous write may still exist; verify before enabling a new arrival.
                 needsRefresh = true
@@ -173,7 +197,9 @@ struct ServiceEventsView: View {
             ForEach(history) { event in
                 VehicleCard {
                     ServiceHistoryRow(event: event, repository: repository,
-                                      photoVersion: photoVersions[event.id, default: 0])
+                                      photoVersion: photoVersions[event.id, default: 0],
+                                      actionsDisabled: needsRefresh || activity != nil,
+                                      onEdit: { showEditor(event, closing: false) })
                 }
             }
         }
@@ -211,6 +237,12 @@ struct ServiceEventsView: View {
                         .focused($focusedField, equals: .place)
                         .submitLabel(.next)
                         .onSubmit { focusedField = .note }
+                }
+                VehicleField(title: "מד אוץ בהגעה (ק״מ, לא חובה)") {
+                    TextField("מד אוץ בהגעה", text: $arrivalMileage)
+                        .keyboardType(.numberPad)
+                        .focused($focusedField, equals: .arrivalMileage)
+                        .accessibilityIdentifier("service-arrival-km")
                 }
                 VehicleField(title: "הערה (לא חובה)") {
                     TextField("הערה (לא חובה)", text: $note, axis: .vertical)
@@ -280,11 +312,16 @@ struct ServiceEventsView: View {
             photoVersion: photoVersions[event.id, default: 0],
             saving: activity == .stage(event.id),
             actionsDisabled: needsRefresh || activity != nil,
+            onEdit: { showEditor(event, closing: false) },
             onStage: { stage in
+                if stage == .departed {
+                    showEditor(event, closing: true)
+                    return
+                }
                 Task {
                     await perform(.stage(event.id)) {
                         try await VehicleDeadline.run(after: .seconds(15)) {
-                            try await repository.updateServiceEvent(event, to: stage)
+                            try await repository.updateServiceEvent(event, to: stage, departureKm: nil)
                         }
                         notice = .init(message: "העדכון נשמר.", style: .success)
                         await reloadAfterWrite(eventID: event.id)
@@ -294,10 +331,21 @@ struct ServiceEventsView: View {
         )
     }
 
+    private func showEditor(_ event: ServiceEvent, closing: Bool) {
+        focusedField = nil
+        presentedEditor = ServiceEditorRequest(event: event, closing: closing)
+    }
+
     private func submitArrival() {
         guard activity == nil, pendingPhotos == nil, !readingPhoto, !needsRefresh else { return }
         focusedField = nil
-        guard let draft = ServiceDraft(plate: plate, kind: kind, place: place, note: note) else {
+        let km: Int?
+        do { km = try ServiceMileage.parse(arrivalMileage) }
+        catch {
+            notice = .init(message: "יש להזין מספר שלם בין 0 ל־9,999,999 או להשאיר את השדה ריק.", style: .warning)
+            return
+        }
+        guard let draft = ServiceDraft(plate: plate, kind: kind, place: place, note: note, arrivalKm: km) else {
             notice = .init(message: "יש להזין לוחית עם 7–8 ספרות, מקום עד 120 תווים והערה עד 500 תווים.",
                            style: .warning)
             return
@@ -325,7 +373,7 @@ struct ServiceEventsView: View {
 
     private func completeArrival(_ attempt: ArrivalAttempt, alreadyListed: Bool = false) async {
         arrivalAttempt = nil
-        plate = ""; place = ""; note = ""
+        plate = ""; place = ""; note = ""; arrivalMileage = ""
         showingArrival = false
         draftPhotos = [:]
         notice = .init(message: "ההגעה נשמרה.", style: .success)
@@ -429,6 +477,130 @@ struct ServiceEventsView: View {
     }
 }
 
+private struct ServiceEditorRequest: Identifiable {
+    let event: ServiceEvent
+    let closing: Bool
+    var id: String { event.id }
+}
+
+private struct ServiceEventEditor: View {
+    let request: ServiceEditorRequest
+    let save: (ServiceDraft?, Int?) async throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    private enum EditorField: Hashable { case place, note, arrival, departure }
+    @FocusState private var editorFocus: EditorField?
+    @State private var kind: ServiceKind
+    @State private var place: String
+    @State private var note: String
+    @State private var arrival: String
+    @State private var departure: String
+    @State private var saving = false
+    @State private var serverError = false
+    @State private var validation: String?
+
+    init(request: ServiceEditorRequest, save: @escaping (ServiceDraft?, Int?) async throws -> Void) {
+        self.request = request
+        self.save = save
+        _kind = State(initialValue: request.event.kind)
+        _place = State(initialValue: request.event.place)
+        _note = State(initialValue: request.event.note)
+        _arrival = State(initialValue: request.event.arrivalKm.map { String($0) } ?? "")
+        _departure = State(initialValue: request.event.departureKm.map { String($0) } ?? "")
+    }
+
+    private var showDeparture: Bool { request.closing || request.event.stage == .departed }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if request.closing {
+                    Section {
+                        if let km = request.event.arrivalKm { LabeledContent("ק״מ בהגעה", value: km.formatted()) }
+                        mileageField("מד אוץ ביציאה (לא חובה)", text: $departure, field: .departure)
+                    } footer: {
+                        Text("אפשר להשאיר ריק, או להזין ערך שווה לק״מ בהגעה או גבוה ממנו.")
+                    }
+                } else {
+                    Section("פרטי האירוע") {
+                        Picker("סוג שירות", selection: $kind) {
+                            ForEach(ServiceKind.allCases) { item in Text(item.title).tag(item) }
+                        }
+                        TextField("מקום השירות", text: $place).focused($editorFocus, equals: .place)
+                        TextField("הערה (לא חובה)", text: $note, axis: .vertical)
+                            .lineLimit(1...4).focused($editorFocus, equals: .note)
+                    }
+                    Section("מד אוץ בק״מ") {
+                        mileageField("מד אוץ בהגעה (לא חובה)", text: $arrival, field: .arrival)
+                        if showDeparture { mileageField("מד אוץ ביציאה (לא חובה)", text: $departure, field: .departure) }
+                    }
+                }
+                if let validation {
+                    Text(validation).foregroundStyle(.red)
+                }
+                if saving { ProgressView("שומר את העדכון…") }
+            }
+            .disabled(saving || serverError)
+            .vehicleKeyboard(isEditing: editorFocus != nil) { editorFocus = nil }
+            .navigationTitle(request.closing ? "סיום אירוע שירות" : "עריכת אירוע שירות")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(serverError ? "חזרה" : "ביטול") { dismiss() }.disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(request.closing ? "סיום" : "שמירה", action: submit)
+                        .disabled(saving || serverError)
+                }
+            }
+        }
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func mileageField(_ title: String, text: Binding<String>, field: EditorField) -> some View {
+        TextField(title, text: text).keyboardType(.numberPad).focused($editorFocus, equals: field)
+    }
+
+    private func submit() {
+        guard !saving, !serverError else { return }
+        let start: Int?
+        let end: Int?
+        do {
+            start = request.closing ? request.event.arrivalKm : try ServiceMileage.parse(arrival)
+            end = showDeparture ? try ServiceMileage.parse(departure) : nil
+        } catch {
+            validation = "יש להזין מספר שלם בין 0 ל־9,999,999 או להשאיר את השדה ריק."
+            return
+        }
+        guard ServiceMileage.valid(arrival: start, departure: end) else {
+            validation = "ק״מ ביציאה לא יכול להיות נמוך מהק״מ בהגעה."
+            return
+        }
+        let draft = request.closing ? nil : ServiceDraft(plate: request.event.plate, kind: kind,
+                                                          place: place, note: note, arrivalKm: start)
+        guard request.closing || draft != nil else {
+            validation = "יש להזין מקום עד 120 תווים והערה עד 500 תווים."
+            return
+        }
+        if let draft, draft.matches(request.event), end == request.event.departureKm {
+            dismiss()
+            return
+        }
+        validation = nil
+        editorFocus = nil
+        saving = true
+        Task {
+            defer { saving = false }
+            do {
+                try await save(draft, end)
+                dismiss()
+            } catch {
+                serverError = true
+                validation = "לא התקבל אישור מהשרת. חזור לרשימה ורענן לפני ניסיון נוסף."
+            }
+        }
+    }
+}
+
 private struct ServiceSectionTitle: View {
     let title: String
     let count: Int
@@ -464,6 +636,7 @@ private struct ServiceEventCard: View {
     let photoVersion: Int
     let saving: Bool
     let actionsDisabled: Bool
+    let onEdit: () -> Void
     let onStage: (ServiceStage) -> Void
 
     private func actionTitle(_ stage: ServiceStage) -> String {
@@ -509,6 +682,8 @@ private struct ServiceEventCard: View {
                 ServiceEventDetails(event: event)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 6)
+                Button(action: onEdit) { Label("עריכת פרטים", systemImage: "pencil") }
+                    .disabled(actionsDisabled)
             }
             .font(.subheadline)
             if saving {
@@ -533,6 +708,8 @@ private struct ServiceHistoryRow: View {
     let event: ServiceEvent
     let repository: any ServiceEventsRepository
     let photoVersion: Int
+    let actionsDisabled: Bool
+    let onEdit: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -543,6 +720,8 @@ private struct ServiceHistoryRow: View {
                 ServiceEventDetails(event: event)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.vertical, 4)
+                Button(action: onEdit) { Label("עריכת פרטים", systemImage: "pencil") }
+                    .disabled(actionsDisabled)
             } label: {
                 HStack(alignment: .top, spacing: 10) {
                     VehicleIcon(name: event.kind.symbol)
@@ -576,6 +755,8 @@ private struct ServiceEventDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let km = event.arrivalKm { Label("ק״מ בהגעה: \(km.formatted())", systemImage: "gauge.with.dots.needle.50percent") }
+            if let km = event.departureKm { Label("ק״מ ביציאה: \(km.formatted())", systemImage: "gauge.with.dots.needle.50percent") }
             ForEach(milestones.indices, id: \.self) { index in
                 let milestone = milestones[index]
                 HStack(alignment: .top, spacing: 9) {
@@ -616,6 +797,8 @@ private struct TreatmentHistoryExport: Transferable {
                 .date(event.arrivedAt), event.handedOverAt.map(Workbook.Cell.date) ?? .blank,
                 event.pickedUpAt.map(Workbook.Cell.date) ?? .blank,
                 event.departedAt.map(Workbook.Cell.date) ?? .blank,
+                event.arrivalKm.map(Workbook.Cell.number) ?? .blank,
+                event.departureKm.map(Workbook.Cell.number) ?? .blank,
                 event.note.isEmpty ? .blank : .text(event.note),
             ]
         }
@@ -632,7 +815,8 @@ private struct TreatmentHistoryExport: Transferable {
                     .init("לוחית רישוי", width: 16), .init("סוג טיפול", width: 18),
                     .init("מקום הטיפול", width: 30), .init("הגעה", width: 25),
                     .init("מסירת רכב", width: 25), .init("קבלת רכב", width: 25),
-                    .init("יציאה", width: 25), .init("הערה", width: 48),
+                    .init("יציאה", width: 25), .init("ק״מ בהגעה", width: 16),
+                    .init("ק״מ ביציאה", width: 16), .init("הערה", width: 48),
                 ],
                 rows: item.rows
             )

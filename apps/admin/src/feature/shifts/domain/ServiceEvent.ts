@@ -26,6 +26,8 @@ export type ServiceEvent = Readonly<{
   handedOverAt: Date | null;
   pickedUpAt: Date | null;
   departedAt: Date | null;
+  arrivalKm?: number;
+  departureKm?: number;
 }>;
 
 export const servicePhotoSides = ['front', 'right', 'rear', 'left'] as const;

@@ -77,10 +77,12 @@ handover, record departure directly. The administrator sees the separate
 In `serviceEvents/{id}`, the server confirms `driverId`, `plate`, `kind`,
 `place`, `note`, `stage` and `arrivedAt` at creation. A valid transition
 adds exactly one server timestamp (`handedOverAt`, `pickedUpAt` or
-`departedAt`); previously saved fields cannot be changed. No shift link,
-presets, retrospective timestamps, edits or email delivery are part of
-this increment. Admins can view recent events but cannot mutate them. Drivers
-can only access and advance their own events. Neither can delete these records.
+`departedAt`). A driver can provide an optional `arrivalKm` when arriving and
+an optional `departureKm` when departing. If both readings exist, departure
+must equal or exceed arrival. The owning driver may correct the type, place,
+note and these readings (departure only after closing), without altering the
+driver, plate, stage, timestamps or photo references. Older records do not
+need migration. Admins can view but cannot edit; neither role can delete.
 
 If the already-running local emulator hasn't picked up the edited rules, use
 an isolated test instance rather than clearing your current emulator data.
