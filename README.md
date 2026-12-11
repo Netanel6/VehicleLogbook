@@ -96,3 +96,4 @@ Select **VehicleLogbook-Emulator**, run on an iPhone simulator, and sign in with
 | Firebase rules and emulator checks | [Firebase setup](infra/firebase/README.md) |
 
 The clients support a local emulator and a dedicated Firebase development configuration. Future scope includes license-plate OCR, historical corrections with an audit trail, and email delivery.
+
